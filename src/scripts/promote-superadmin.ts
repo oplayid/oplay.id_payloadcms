@@ -1,3 +1,5 @@
+import 'dotenv/config'
+
 import { getPayload } from 'payload'
 import config from '../payload.config'
 
@@ -11,6 +13,7 @@ import config from '../payload.config'
  *
  * Script ini butuh akses CLI ke database produksi (DATABASE_URL di .env),
  * jadi tidak bisa dipanggil oleh pengguna biasa lewat UI/API publik.
+ * Dijalankan lewat `tsx` agar argumen `--email` tidak dibuang `payload run`.
  */
 async function main() {
   const emailArg = process.argv.find((arg) => arg.startsWith('--email='))

@@ -3,6 +3,9 @@
 @import "swiper/css/effect-coverflow";
 @import "swiper/css/effect-cards";
 
+/* Class-based dark mode for internal shells (/dashboard, /login, /portal). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 html {
   scroll-behavior: smooth;
 }
@@ -46,11 +49,36 @@ html {
   --radius-box: var(--theme-radius-box, 1rem);
   --radius-btn: var(--theme-radius-btn, 0.75rem);
   --shadow-custom: var(--theme-shadow, 0 10px 30px -10px rgba(0, 0, 0, 0.05));
+
+  /* --- 8. SEMANTIC UI TOKENS (shadcn-style utilities) --- */
+  /* Dipakai komponen UI bersama (Card, Input, Button) di /login dan dashboard.
+     Tetap di-backup oleh token tema web builder supaya blok publik tidak
+     kehilangan warna tenant. */
+  --color-background: var(--theme-bg, #ffffff);
+  --color-foreground: var(--theme-text, #0f172a);
+  --color-card: var(--theme-elevated, #ffffff);
+  --color-card-foreground: var(--theme-text, #0f172a);
+  --color-popover: var(--theme-elevated, #ffffff);
+  --color-popover-foreground: var(--theme-text, #0f172a);
+  --color-muted: var(--theme-surface, #f1f5f9);
+  --color-muted-foreground: var(--theme-muted, #64748b);
+  --color-border: var(--theme-border, #e2e8f0);
+  --color-input: var(--theme-border, #e2e8f0);
+  --color-ring: var(--theme-primary, #2563eb);
+  --color-primary-foreground: var(--theme-primary-text, #ffffff);
+  --color-secondary: var(--theme-surface, #f8fafc);
+  --color-secondary-foreground: var(--theme-text, #0f172a);
+  /* --color-accent sudah dipakai tema web builder (aksen oranye). */
+  --color-accent-foreground: var(--theme-inverse, #ffffff);
+  --color-destructive: var(--theme-danger, #ef4444);
+  --color-destructive-foreground: var(--theme-inverse, #ffffff);
 }
 
 /* Pengaturan Dasar Halaman dengan Variabel Font Dinamis & Fluid Typography */
+/* Hanya untuk halaman web builder publik. Aplikasi internal memakai `.app-shell`
+   (lihat RootShell) supaya tidak mewarisi ukuran font tenant yang sangat kecil. */
 /* Ukuran font dasar (body) - Mengecilkan teks paragraf/umum di HP */
-body {
+body:not(.app-shell) {
   background-color: var(--color-canvas-base);
   color: var(--color-canvas-text);
   font-family: var(--theme-font-body, var(--font-body));
@@ -63,7 +91,7 @@ body {
 }
 
 /* Judul Utama (h1) - Mengecilkan ukuran h1 di HP */
-h1 {
+body:not(.app-shell) h1 {
   font-family: var(--theme-font-heading, var(--font-heading));
   font-size: clamp(
     1.35rem,
@@ -73,7 +101,7 @@ h1 {
 }
 
 /* Sub-Judul (h2) - Mengecilkan ukuran h2 di HP */
-h2 {
+body:not(.app-shell) h2 {
   font-family: var(--theme-font-heading, var(--font-heading));
   font-size: clamp(
     1.15rem,
@@ -82,12 +110,104 @@ h2 {
   ); /* <-- Diubah dari 1.5rem ke 1.15rem */
 }
 
-h3,
-h4,
-h5,
-h6 {
+body:not(.app-shell) h3,
+body:not(.app-shell) h4,
+body:not(.app-shell) h5,
+body:not(.app-shell) h6 {
   font-family: var(--theme-font-heading, var(--font-heading));
 }
+
+/* Dashboard / login / workspace: kanvas monochrome yang stabil. */
+body.app-shell {
+  --color-background: #fafafa;
+  --color-foreground: #09090b;
+  --color-card: #ffffff;
+  --color-card-foreground: #09090b;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #09090b;
+  --color-muted: #f4f4f5;
+  --color-muted-foreground: #71717a;
+  --color-border: #e4e4e7;
+  --color-input: #e4e4e7;
+  --color-primary: #18181b;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #f4f4f5;
+  --color-secondary-foreground: #18181b;
+  --color-ring: var(--brand-primary, #18181b);
+
+  color-scheme: light;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+html.dark body.app-shell {
+  --color-background: #09090b;
+  --color-foreground: #fafafa;
+  --color-card: #111113;
+  --color-card-foreground: #fafafa;
+  --color-popover: #111113;
+  --color-popover-foreground: #fafafa;
+  --color-muted: #18181b;
+  --color-muted-foreground: #a1a1aa;
+  --color-border: #27272a;
+  --color-input: #27272a;
+  --color-primary: #fafafa;
+  --color-primary-foreground: #09090b;
+  --color-secondary: #18181b;
+  --color-secondary-foreground: #fafafa;
+  --color-ring: var(--brand-primary, #fafafa);
+
+  color-scheme: dark;
+}
+
+/* Skeleton shimmer monochrome untuk rute dashboard. */
+.app-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #e4e4e7;
+}
+
+html.dark .app-skeleton {
+  background-color: #27272a;
+}
+
+.app-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    rgb(255 255 255 / 65%),
+    transparent
+  );
+  animation: app-shimmer 1.6s infinite;
+}
+
+html.dark .app-skeleton::after {
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    rgb(255 255 255 / 7%),
+    transparent
+  );
+}
+
+@keyframes app-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Ukuran judul ditentukan per halaman lewat utilitas Tailwind agar header
+   shell tetap ringkas (rule generik di sini pernah mengabaikan `text-sm`). */
 
 /* Kustomisasi Scrollbar Dinamis */
 ::-webkit-scrollbar {
@@ -99,6 +219,12 @@ h6 {
 ::-webkit-scrollbar-thumb {
   background: var(--color-canvas-border);
   border-radius: 3px;
+}
+html.dark ::-webkit-scrollbar-track {
+  background: #09090b;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #27272a;
 }
 
 @layer utilities {
@@ -127,6 +253,21 @@ h6 {
 
   .canvas-btn-primary:hover {
     background-color: var(--color-primary-hover);
+  }
+
+  /* Brand tenant hanya jadi aksen halus pada fokus/indicator, bukan warna dominan. */
+  .app-focus-ring:focus-visible {
+    outline: 2px solid var(--brand-primary, #18181b);
+    outline-offset: 2px;
+  }
+
+  .app-brand-rule {
+    background: linear-gradient(
+      90deg,
+      var(--brand-primary, #18181b) 0%,
+      var(--brand-primary, #18181b) var(--brand-rule-size, 28%),
+      transparent var(--brand-rule-size, 28%)
+    );
   }
 }
 

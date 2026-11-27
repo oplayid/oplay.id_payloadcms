@@ -1,5 +1,11 @@
 /**
- * Migrasi data lama -> model tenant/host baru.
+ * Migrasi data lama -> model multi-domain / white-label.
+ *
+ * - `domain` dan `hosts[]` legacy dipindahkan ke `customDomains[]` bila
+ *   benar-benar domain kustom klien.
+ * - Subdomain platform tidak disimpan lagi; `<slug>.<domain platform>` otomatis
+ *   dikenal dari `slug`.
+ * - `type: 'platform'` diberi penanda baru `isRootPlatform: true`.
  *
  * Jalankan sekali setelah deploy:
  *   pnpm migrate:site
@@ -8,13 +14,19 @@
  */
 import { getPayload } from 'payload'
 import config from '../payload.config'
-import { ensurePlatformTenant } from '../lib/ensurePlatformTenant'
+import { ensurePlatformTenant } from '../lib/webbuilder/ensurePlatformTenant'
 import {
   RESERVED_SLUGS,
   TENANT_SLUG_REGEX,
+  isReservedPlatformHost,
   slugifyTenantName,
-} from '../lib/site'
-import { getPlatformHost, isPlatformSubdomain, normalizeHost } from '../lib/urls'
+} from '../lib/webbuilder/site'
+import {
+  getTenantSubdomain,
+  isValidCustomDomain,
+  normalizeCustomDomain,
+} from '../lib/webbuilder/tenantIdentity'
+import { getPlatformHost, isPlatformSubdomain } from '../lib/webbuilder/urls'
 
 type LegacyTenant = {
   id: string
@@ -22,8 +34,11 @@ type LegacyTenant = {
   slug?: string | null
   type?: string | null
   status?: string | null
+  isRootPlatform?: boolean | null
   domain?: string | null
   hosts?: Array<{ host?: string | null }> | null
+  customDomains?: Array<{ domain?: string | null; verified?: boolean | null }> | null
+  branding?: { brandName?: string | null } | null
 }
 
 type LegacyPage = {
@@ -83,6 +98,7 @@ async function main() {
   for (const tenant of tenants.docs as LegacyTenant[]) {
     if (tenant.slug) usedSlugs.add(tenant.slug)
   }
+  if (platform.slug) usedSlugs.add(platform.slug)
 
   const platformHost = getPlatformHost()
   const tenantByLegacyHost = new Map<string, string>()
@@ -92,43 +108,62 @@ async function main() {
     const patch: Record<string, unknown> = {}
     const isPlatform = tenant.id === platform.id
 
-    if (!tenant.type) patch.type = isPlatform ? 'platform' : 'individual'
+    if (isPlatform) {
+      patch.type = 'platform'
+    } else if (!tenant.type || tenant.type === 'platform') {
+      // Data lama memakai `type: 'platform'` sebagai penanda root. Karena root
+      // sekarang ditentukan oleh tenant yang dipilih `ensurePlatformTenant`,
+      // legacy root lain harus diturunkan agar tidak ada dua root aktif.
+      patch.type = 'individual'
+    }
     if (!tenant.status) patch.status = 'active'
+    patch.isRootPlatform = isPlatform
 
     if (isPlatform) {
       if (!tenant.slug) patch.slug = platform.slug
     } else {
-      const slug = uniqueTenantSlug(tenant.slug, tenant.name, usedSlugs)
+      // Slug milik tenant sendiri tidak boleh dianggap bentrok dengan dirinya.
+      const availableSlugs = new Set(usedSlugs)
+      if (tenant.slug) availableSlugs.delete(tenant.slug)
+      const slug = uniqueTenantSlug(tenant.slug, tenant.name, availableSlugs)
       if (slug !== tenant.slug) patch.slug = slug
+      usedSlugs.add(slug)
       tenantBySlug.set(slug, tenant.id)
     }
 
-    const hosts = tenant.hosts || []
-    if (hosts.length === 0) {
-      const legacyHost = normalizeHost(tenant.domain)
-      if (legacyHost && (isPlatform || legacyHost !== platformHost)) {
-        patch.hosts = [
-          {
-            host: legacyHost,
-            kind:
-              isPlatform || !isPlatformSubdomain(legacyHost) ? 'custom' : 'subdomain',
-            verified: true,
-            isPrimary: true,
-          },
-        ]
-      }
+    if (!tenant.branding?.brandName && tenant.name) {
+      patch.branding = { brandName: tenant.name }
     }
+
+    const legacyHosts = [
+      ...(tenant.customDomains || []).map((entry) => normalizeCustomDomain(entry.domain)),
+      ...(tenant.hosts || []).map((entry) => normalizeCustomDomain(entry.host)),
+      normalizeCustomDomain(tenant.domain),
+    ]
+
+    const customDomains: Array<{ domain: string; verified: boolean; isPrimary: boolean }> = []
+    const seenHosts = new Set<string>()
+    for (const host of legacyHosts) {
+      if (!host || seenHosts.has(host)) continue
+      if (!isValidCustomDomain(host)) continue
+      if (isPlatformSubdomain(host) || isReservedPlatformHost(host)) continue
+      seenHosts.add(host)
+      customDomains.push({ domain: host, verified: true, isPrimary: customDomains.length === 0 })
+    }
+
+    // Root memakai domain utama dari env. Subdomain platform untuk tenant lain
+    // otomatis berasal dari slug, jadi tidak perlu entri customDomains.
+    patch.customDomains = isPlatform ? [] : customDomains
 
     if (isPlatform) {
       tenantByLegacyHost.set(platformHost, tenant.id)
+    } else {
+      const slug = String(patch.slug || tenant.slug || '')
+      const subdomain = getTenantSubdomain(slug)
+      if (subdomain) tenantByLegacyHost.set(subdomain, tenant.id)
     }
-    for (const entry of hosts) {
-      const normalized = normalizeHost(entry.host)
-      if (normalized) tenantByLegacyHost.set(normalized, tenant.id)
-    }
-    if (tenant.domain && !isPlatform) {
-      const normalized = normalizeHost(tenant.domain)
-      if (normalized) tenantByLegacyHost.set(normalized, tenant.id)
+    for (const entry of customDomains) {
+      tenantByLegacyHost.set(entry.domain, tenant.id)
     }
 
     if (Object.keys(patch).length > 0) {

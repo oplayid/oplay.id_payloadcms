@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { CACHE_TAGS, invalidateContent } from '@/lib/contentCache'
-import { normalizeInvitationKey } from '@/lib/invitationLink'
-import { loadInvitation } from '@/lib/invitations'
-import { clientIPFromHeaders, consumeRateLimit } from '@/lib/rateLimit'
+import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { normalizeInvitationKey } from '@/lib/webbuilder/invitationLink'
+import { loadInvitation } from '@/lib/webbuilder/invitations'
+import { clientIPFromHeaders, consumeRateLimit } from '@/lib/webbuilder/rateLimit'
 
 export const runtime = 'nodejs'
 

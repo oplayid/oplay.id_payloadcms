@@ -1,0 +1,98 @@
+/**
+ * Backfill lapisan PaaS tanpa billing:
+ *
+ * - Mengisi `tenants.entitlements` dengan default yang membuka fitur lama.
+ * - Membangun `tenant-memberships` dan `service-grants` dari
+ *   `users.tenants[]` yang sudah ada.
+ * - Mirror `users.tenants[]` tetap dipertahankan untuk multiTenantPlugin.
+ *
+ * Aman dijalankan berulang. Jalankan setelah `pnpm migrate:user-roles`.
+ */
+import 'dotenv/config'
+
+import { getPayload } from 'payload'
+
+import config from '../payload.config'
+import { DEFAULT_ENTITLEMENTS } from '../lib/platform/entitlements'
+import { syncUserToMemberships } from '../lib/platform/membershipMirror'
+
+async function main() {
+  const payload = await getPayload({ config })
+
+  const superadmin = await payload.find({
+    collection: 'users',
+    where: { role: { equals: 'superadmin' } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const actor = superadmin.docs[0] ?? null
+  if (!actor) {
+    console.warn('Tidak ada superadmin; migrasi dibatalkan.')
+    return
+  }
+
+  const req = {
+    payload,
+    user: actor,
+    context: { skipAuditLog: true },
+    headers: new Headers(),
+  } as never
+
+  const tenants = await payload.find({
+    collection: 'tenants',
+    limit: 0,
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  let tenantsUpdated = 0
+  for (const tenant of tenants.docs as unknown as Array<Record<string, unknown> & { id: string }>) {
+    if (tenant.entitlements) continue
+    await payload.update({
+      collection: 'tenants',
+      id: tenant.id,
+      data: { entitlements: DEFAULT_ENTITLEMENTS } as never,
+      depth: 0,
+      overrideAccess: true,
+      context: { skipTenantValidation: true, skipAuditLog: true } as never,
+    })
+    tenantsUpdated += 1
+  }
+
+  const users = await payload.find({
+    collection: 'users',
+    limit: 0,
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  let usersSynced = 0
+  for (const user of users.docs as unknown as Array<Record<string, unknown> & { id: string }>) {
+    const entries = Array.isArray(user.tenants) ? user.tenants : []
+    if (entries.length === 0) continue
+    await syncUserToMemberships({
+      userID: user.id,
+      entries,
+      req: req as never,
+      context: {
+        skipMembershipValidation: true,
+        skipGrantValidation: true,
+        skipAuditLog: true,
+      },
+    })
+    usersSynced += 1
+  }
+
+  console.log(
+    `PaaS schema migration selesai: ${tenantsUpdated} tenant diberi entitlement default, ` +
+      `${usersSynced} user disinkronkan ke membership/grant.`,
+  )
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })

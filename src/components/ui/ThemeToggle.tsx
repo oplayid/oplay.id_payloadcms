@@ -1,0 +1,48 @@
+'use client'
+
+import { Moon, Sun } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+import { cn } from '@/lib/legal/utils'
+
+const STORAGE_KEY = 'oplay-theme'
+
+export function ThemeToggle({ className }: { className?: string }) {
+  const [dark, setDark] = useState(false)
+
+  useEffect(() => {
+    setDark(document.documentElement.classList.contains('dark'))
+  }, [])
+
+  function toggle() {
+    const next = !dark
+    document.documentElement.classList.toggle('dark', next)
+    try {
+      localStorage.setItem(STORAGE_KEY, next ? 'dark' : 'light')
+    } catch {
+      // localStorage bisa diblokir; preferensi tetap berlaku untuk sesi ini.
+    }
+    setDark(next)
+  }
+
+  return (
+    <button
+      aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
+      className={cn(
+        'app-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50',
+        className,
+      )}
+      onClick={toggle}
+      title={dark ? 'Mode terang' : 'Mode gelap'}
+      type="button"
+    >
+      {dark ? (
+        <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+      ) : (
+        <Moon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+      )}
+    </button>
+  )
+}
+
+export { STORAGE_KEY as THEME_STORAGE_KEY }

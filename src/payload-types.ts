@@ -64,20 +64,39 @@ export type SupportedTimezones =
 export interface Config {
   auth: {
     users: UserAuthOperations;
+    'payload-mcp-api-keys': PayloadMcpApiKeyAuthOperations;
   };
   blocks: {};
   collections: {
     users: User;
     media: Media;
+    tenants: Tenant;
+    redirects: Redirect;
+    members: Member;
+    branches: Branch;
+    'audit-logs': AuditLog;
+    'impersonation-sessions': ImpersonationSession;
+    'tenant-memberships': TenantMembership;
+    'service-grants': ServiceGrant;
     pages: Page;
     themes: Theme;
-    tenants: Tenant;
     templates: Template;
-    redirects: Redirect;
     posts: Post;
-    members: Member;
     events: Event;
     guests: Guest;
+    contacts: Contact;
+    matters: Matter;
+    activities: Activity;
+    dockets: Docket;
+    'legal-documents': LegalDocument;
+    invoices: Invoice;
+    tasks: Task;
+    expenses: Expense;
+    'retainer-transactions': RetainerTransaction;
+    'product-categories': ProductCategory;
+    products: Product;
+    'catalog-inquiries': CatalogInquiry;
+    'payload-mcp-api-keys': PayloadMcpApiKey;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -87,15 +106,33 @@ export interface Config {
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
+    tenants: TenantsSelect<false> | TenantsSelect<true>;
+    redirects: RedirectsSelect<false> | RedirectsSelect<true>;
+    members: MembersSelect<false> | MembersSelect<true>;
+    branches: BranchesSelect<false> | BranchesSelect<true>;
+    'audit-logs': AuditLogsSelect<false> | AuditLogsSelect<true>;
+    'impersonation-sessions': ImpersonationSessionsSelect<false> | ImpersonationSessionsSelect<true>;
+    'tenant-memberships': TenantMembershipsSelect<false> | TenantMembershipsSelect<true>;
+    'service-grants': ServiceGrantsSelect<false> | ServiceGrantsSelect<true>;
     pages: PagesSelect<false> | PagesSelect<true>;
     themes: ThemesSelect<false> | ThemesSelect<true>;
-    tenants: TenantsSelect<false> | TenantsSelect<true>;
     templates: TemplatesSelect<false> | TemplatesSelect<true>;
-    redirects: RedirectsSelect<false> | RedirectsSelect<true>;
     posts: PostsSelect<false> | PostsSelect<true>;
-    members: MembersSelect<false> | MembersSelect<true>;
     events: EventsSelect<false> | EventsSelect<true>;
     guests: GuestsSelect<false> | GuestsSelect<true>;
+    contacts: ContactsSelect<false> | ContactsSelect<true>;
+    matters: MattersSelect<false> | MattersSelect<true>;
+    activities: ActivitiesSelect<false> | ActivitiesSelect<true>;
+    dockets: DocketsSelect<false> | DocketsSelect<true>;
+    'legal-documents': LegalDocumentsSelect<false> | LegalDocumentsSelect<true>;
+    invoices: InvoicesSelect<false> | InvoicesSelect<true>;
+    tasks: TasksSelect<false> | TasksSelect<true>;
+    expenses: ExpensesSelect<false> | ExpensesSelect<true>;
+    'retainer-transactions': RetainerTransactionsSelect<false> | RetainerTransactionsSelect<true>;
+    'product-categories': ProductCategoriesSelect<false> | ProductCategoriesSelect<true>;
+    products: ProductsSelect<false> | ProductsSelect<true>;
+    'catalog-inquiries': CatalogInquiriesSelect<false> | CatalogInquiriesSelect<true>;
+    'payload-mcp-api-keys': PayloadMcpApiKeysSelect<false> | PayloadMcpApiKeysSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -111,7 +148,7 @@ export interface Config {
   widgets: {
     collections: CollectionsWidget;
   };
-  user: User;
+  user: User | PayloadMcpApiKey;
   jobs: {
     tasks: unknown;
     workflows: unknown;
@@ -135,16 +172,59 @@ export interface UserAuthOperations {
     password: string;
   };
 }
+export interface PayloadMcpApiKeyAuthOperations {
+  forgotPassword: {
+    email: string;
+    password: string;
+  };
+  login: {
+    email: string;
+    password: string;
+  };
+  registerFirstUser: {
+    email: string;
+    password: string;
+  };
+  unlock: {
+    email: string;
+    password: string;
+  };
+}
 /**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "users".
  */
 export interface User {
   id: string;
+  name?: string | null;
   /**
-   * Superadmin dapat mengelola semua tenant, domain, dan pengguna. Member hanya mengelola tenant yang di-assign.
+   * Identitas platform. Superadmin berlaku global; role tenant dan role layanan ada di Keanggotaan Tenant.
    */
-  role: 'member' | 'superadmin';
+  role: 'member' | 'superadmin' | 'client';
+  webServiceRole?: ('none' | 'editor') | null;
+  legalServiceRole?:
+    | (
+        | 'none'
+        | 'managing_partner'
+        | 'senior_associate'
+        | 'associate'
+        | 'paralegal'
+        | 'finance'
+        | 'viewer'
+        | 'direktur'
+        | 'pengacara_publik'
+        | 'bendahara'
+        | 'administrasi'
+        | 'internship'
+      )
+    | null;
+  catalogServiceRole?: ('none' | 'marketing') | null;
+  hourlyRate?: number | null;
+  phoneNumber?: string | null;
+  /**
+   * Link ke data kontak klien (untuk role Client).
+   */
+  clientProfile?: (string | null) | Contact;
   /**
    * Dikelola otomatis oleh alur SSO. Jangan diubah manual.
    */
@@ -152,6 +232,53 @@ export interface User {
   tenants?:
     | {
         tenant: string | Tenant;
+        tenantRole?: ('owner' | 'branch_manager' | 'member') | null;
+        /**
+         * Wajib tepat satu untuk Manager Cabang. Kosong untuk Manager Utama.
+         */
+        branch?: (string | null) | Branch;
+        webServiceRole?: ('none' | 'editor') | null;
+        /**
+         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         */
+        webServiceScope?: ('tenant' | 'branch') | null;
+        /**
+         * Wajib diisi bila scope layanan = cabang tertentu.
+         */
+        webServiceBranch?: (string | null) | Branch;
+        legalServiceRole?:
+          | (
+              | 'none'
+              | 'managing_partner'
+              | 'senior_associate'
+              | 'associate'
+              | 'paralegal'
+              | 'finance'
+              | 'viewer'
+              | 'direktur'
+              | 'pengacara_publik'
+              | 'bendahara'
+              | 'administrasi'
+              | 'internship'
+            )
+          | null;
+        /**
+         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         */
+        legalServiceScope?: ('tenant' | 'branch') | null;
+        /**
+         * Wajib diisi bila scope layanan = cabang tertentu.
+         */
+        legalServiceBranch?: (string | null) | Branch;
+        catalogServiceRole?: ('none' | 'marketing') | null;
+        /**
+         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         */
+        catalogServiceScope?: ('tenant' | 'branch') | null;
+        /**
+         * Wajib diisi bila scope layanan = cabang tertentu.
+         */
+        catalogServiceBranch?: (string | null) | Branch;
         id?: string | null;
       }[]
     | null;
@@ -177,39 +304,139 @@ export interface User {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contacts".
+ */
+export interface Contact {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  fullName: string;
+  entityType?: ('individual' | 'corporation' | 'government_institution') | null;
+  category?: ('client' | 'opposing_party' | 'witness' | 'court_official' | 'notary') | null;
+  identityNumber?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  picName?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "tenants".
  */
 export interface Tenant {
   id: string;
   name: string;
   /**
-   * Handle publik untuk akses subpath, contoh "faishal" pada oplay.id/faishal. Tidak bisa diubah oleh admin tenant.
+   * Subdomain default tenant, mis. "faishal" -> faishal.<domain platform>. Juga dipakai untuk akses subpath /faishal.
    */
   slug: string;
   /**
-   * Platform hanya untuk situs utama. Individu selalu diakses lewat subpath. Korporasi dapat memakai custom domain.
+   * Legacy: gunakan "Tenant platform/root" untuk menandai root. Tipe tidak lagi menentukan alamat domain.
    */
   type: 'platform' | 'individual' | 'corporate';
+  /**
+   * Hanya boleh ada satu tenant aktif dengan opsi ini. Tenant ini melayani domain utama platform (SERVER_URL).
+   */
+  isRootPlatform?: boolean | null;
   status: 'active' | 'suspended';
   /**
-   * Dikelola superadmin. Custom domain wajib diverifikasi DNS sebelum dipakai publik. Subdomain *.oplay.id hanya untuk kebutuhan platform.
+   * Menandai konteks utama workspace (digunakan untuk UI/aturan bisnis di masa depan).
    */
-  hosts?:
+  workspaceCategory?: ('obh-nonprofit' | 'law-firm' | 'umkm-catalog' | 'company-profile') | null;
+  enabledModules?: ('web-builder' | 'legal-cases' | 'ecommerce-catalog')[] | null;
+  /**
+   * Wajib dipilih sebelum role utama Legal diberikan. Firma Hukum memakai struktur managing partner/senior associate; LBH/OBH memakai direktur/pengacara publik/bendahara dan administrasi.
+   */
+  legalOrganizationType?: ('lawfirm' | 'legal-aid') | null;
+  hasMultipleBranches?: boolean | null;
+  /**
+   * Domain milik klien yang dipetakan ke tenant ini. Centang "Terverifikasi" setelah DNS diarahkan ke platform; domain belum terverifikasi tidak melayani publik.
+   */
+  customDomains?:
     | {
         /**
-         * Tanpa protokol dan tanpa www, contoh: ylbhsikap.or.id
+         * Host tanpa protokol/port, mis. ylbhsikap.or.id atau www.ylbhsikap.or.id
          */
-        host: string;
-        kind: 'custom' | 'subdomain';
+        domain: string;
+        /**
+         * Hanya domain terverifikasi yang dikenal resolver publik.
+         */
         verified?: boolean | null;
         isPrimary?: boolean | null;
         id?: string | null;
       }[]
     | null;
   /**
-   * Aktif: situs juga dapat diakses lewat oplay.id/<slug>. Nonaktif: hanya lewat host/domain miliknya (mencegah konten klien bocor ke domain platform).
+   * Identitas visual tenant untuk situs publik, /login, dan seluruh dashboard.
    */
-  exposeSubpath?: boolean | null;
+  branding?: {
+    /**
+     * Menggantikan nama platform di title browser, login, dan header dashboard.
+     */
+    brandName?: string | null;
+    logoLight?: (string | null) | Media;
+    logoDark?: (string | null) | Media;
+    favicon?: (string | null) | Media;
+    /**
+     * Kode HEX, mis. #2563eb.
+     */
+    primaryColor?: string | null;
+    /**
+     * Kode HEX, mis. #f59e0b.
+     */
+    accentColor?: string | null;
+    /**
+     * Menyembunyikan tanda "Powered by" di footer situs dan halaman login.
+     */
+    hidePlatformCredit?: boolean | null;
+  };
+  /**
+   * Branding halaman login, email transaksional, dan dukungan. Fitur tertentu dapat dikunci superadmin lewat Entitlement.
+   */
+  whiteLabel?: {
+    /**
+     * Teks pengganti kredit platform, mis. "Dikelola oleh OPLAY.ID".
+     */
+    poweredByLabel?: string | null;
+    login?: {
+      title?: string | null;
+      subtitle?: string | null;
+      background?: (string | null) | Media;
+    };
+    email?: {
+      fromName?: string | null;
+      fromAddress?: string | null;
+      replyTo?: string | null;
+      logo?: (string | null) | Media;
+    };
+    support?: {
+      email?: string | null;
+      url?: string | null;
+      docsUrl?: string | null;
+    };
+    locale?: ('id' | 'en') | null;
+    timezone?: string | null;
+  };
+  /**
+   * Batasan paket internal. 0 berarti tidak dibatasi. Belum terhubung ke billing.
+   */
+  entitlements?: {
+    maxUsers?: number | null;
+    maxBranches?: number | null;
+    maxStorageMB?: number | null;
+    mcpEnabled?: boolean | null;
+    whiteLabelFeatures?: {
+      customDomain?: boolean | null;
+      hidePlatformCredit?: boolean | null;
+      customCode?: boolean | null;
+      customEmailBranding?: boolean | null;
+    };
+  };
   /**
    * Dipakai halaman yang tidak memilih layout sendiri. "Kanvas penuh" cocok untuk situs yang ingin navbar/footer di dalam blok halaman.
    */
@@ -320,15 +547,95 @@ export interface Tenant {
    * Isi dengan slug dokumen Themes. Template akan menimpa nilai ini bila opsi overwrite theme dicentang.
    */
   themePreset?: string | null;
+  /**
+   * Dipakai sebagai fallback tema global bila tenant tidak punya tema. Biasanya diisi di tenant platform/root.
+   */
+  defaultThemePreset?: string | null;
   seo?: {
     title?: string | null;
     description?: string | null;
     noIndex?: boolean | null;
   };
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "media".
+ */
+export interface Media {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  alt: string;
   /**
-   * Dipertahankan sementara untuk migrasi data lama. Gunakan field hosts.
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
    */
-  domain?: string | null;
+  branch?: (string | null) | Branch;
+  _objectKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  url?: string | null;
+  thumbnailURL?: string | null;
+  filename?: string | null;
+  mimeType?: string | null;
+  filesize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  focalX?: number | null;
+  focalY?: number | null;
+  sizes?: {
+    thumbnail?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+    card?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+    hero?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+    og?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+  };
+}
+/**
+ * Cabang/kantor tenant (mis. Kantor Pusat dan cabang wilayah).
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "branches".
+ */
+export interface Branch {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  name: string;
+  /**
+   * Opsional; untuk identifikasi internal.
+   */
+  slug?: string | null;
+  address?: string | null;
+  city?: string | null;
+  phone?: string | null;
+  isMainBranch?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -353,6 +660,10 @@ export interface Page {
    * Kosongkan untuk mengikuti layout default tenant. Pilih "Kanvas penuh" jika halaman ini memakai blok Navbar/Footer sendiri.
    */
   layoutMode?: ('inherit' | 'canvas' | 'bare') | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
   canvasBlocks?:
     | (
         | {
@@ -446,6 +757,30 @@ export interface Page {
             id?: string | null;
             blockName?: string | null;
             blockType: 'LegalStats';
+          }
+        | {
+            title?: string | null;
+            subtitle?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'LegalImpactStats';
+          }
+        | {
+            title?: string | null;
+            subtitle?: string | null;
+            limit?: number | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'BranchNetwork';
+          }
+        | {
+            title?: string | null;
+            subtitle?: string | null;
+            limit?: number | null;
+            onlyFeatured?: boolean | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'CatalogGrid';
           }
         | {
             title: string;
@@ -1602,62 +1937,7 @@ export interface Theme {
   createdAt: string;
 }
 /**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "media".
- */
-export interface Media {
-  id: string;
-  tenant?: (string | null) | Tenant;
-  alt: string;
-  _objectKey?: string | null;
-  updatedAt: string;
-  createdAt: string;
-  url?: string | null;
-  thumbnailURL?: string | null;
-  filename?: string | null;
-  mimeType?: string | null;
-  filesize?: number | null;
-  width?: number | null;
-  height?: number | null;
-  focalX?: number | null;
-  focalY?: number | null;
-  sizes?: {
-    thumbnail?: {
-      url?: string | null;
-      width?: number | null;
-      height?: number | null;
-      mimeType?: string | null;
-      filesize?: number | null;
-      filename?: string | null;
-    };
-    card?: {
-      url?: string | null;
-      width?: number | null;
-      height?: number | null;
-      mimeType?: string | null;
-      filesize?: number | null;
-      filename?: string | null;
-    };
-    hero?: {
-      url?: string | null;
-      width?: number | null;
-      height?: number | null;
-      mimeType?: string | null;
-      filesize?: number | null;
-      filename?: string | null;
-    };
-    og?: {
-      url?: string | null;
-      width?: number | null;
-      height?: number | null;
-      mimeType?: string | null;
-      filesize?: number | null;
-      filename?: string | null;
-    };
-  };
-}
-/**
- * Profil anggota tampil di URL /anggota/<slug>. Tampilkan di halaman dengan block "Daftar Anggota".
+ * Profil anggota/staf/advokat (shared). Tampil di URL /anggota/<slug> jika aktif di website; dipakai juga untuk relasi penugasan Legal.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "members".
@@ -1710,6 +1990,14 @@ export interface Member {
   email?: string | null;
   phone?: string | null;
   website?: string | null;
+  /**
+   * Opsional: tautkan ke akun Users untuk sinkronisasi/penugasan internal.
+   */
+  user?: (string | null) | User;
+  /**
+   * Jika diaktifkan, profil dapat muncul di blok website publik (mis. Daftar Anggota).
+   */
+  showOnWebsite?: boolean | null;
   address?: string | null;
   socialLinks?:
     | {
@@ -1756,6 +2044,10 @@ export interface Member {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
   meta?: {
     title?: string | null;
     description?: string | null;
@@ -1790,6 +2082,10 @@ export interface Post {
    * Nama yang tampil di halaman artikel.
    */
   author?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
   /**
    * Tampil di kartu daftar artikel dan sebagai meta description bila SEO kosong. Maksimal ~2 kalimat.
    */
@@ -1830,6 +2126,152 @@ export interface Post {
   _status?: ('draft' | 'published') | null;
 }
 /**
+ * Dibuat otomatis saat slug halaman berubah. Redirect manual juga bisa ditambahkan di sini.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects".
+ */
+export interface Redirect {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  /**
+   * Path lama, contoh: /tentang. Selalu diawali garis miring.
+   */
+  from: string;
+  /**
+   * Path baru (contoh: /tentang-kami) atau URL lengkap (https://...) untuk tujuan eksternal.
+   */
+  to: string;
+  statusCode: '301' | '302';
+  /**
+   * Ditandai sistem saat halaman di-rename. Boleh dihapus manual.
+   */
+  automatic?: boolean | null;
+  /**
+   * Opsional, mis. alasan redirect atau sumber tautan lama.
+   */
+  note?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Jejak perubahan sensitif pada tenant, keanggotaan, dan impersonasi.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-logs".
+ */
+export interface AuditLog {
+  id: string;
+  action: string;
+  actor?: (string | null) | User;
+  tenant?: (string | null) | Tenant;
+  targetCollection?: string | null;
+  targetID?: string | null;
+  before?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  after?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  ip?: string | null;
+  userAgent?: string | null;
+  impersonation?: (string | null) | ImpersonationSession;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Akses support superadmin ke tenant tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "impersonation-sessions".
+ */
+export interface ImpersonationSession {
+  id: string;
+  actor: string | User;
+  tenant: string | Tenant;
+  token: string;
+  reason: string;
+  scopes?: ('platform' | 'web-builder' | 'legal-cases' | 'ecommerce-catalog')[] | null;
+  status: 'active' | 'revoked';
+  expiresAt: string;
+  revokedAt?: string | null;
+  revokedBy?: (string | null) | User;
+  ip?: string | null;
+  userAgent?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Sumber kebenaran keanggotaan dan wewenang tenant. Sinkron otomatis ke users.tenants[].
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tenant-memberships".
+ */
+export interface TenantMembership {
+  id: string;
+  user: string | User;
+  tenant: string | Tenant;
+  tenantRole: 'owner' | 'branch_manager' | 'member';
+  /**
+   * Wajib untuk branch_manager; opsional untuk member.
+   */
+  branch?: (string | null) | Branch;
+  status: 'active' | 'inactive';
+  assignedBy?: (string | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Satu role aktif per layanan per tenant. Sinkron otomatis ke users.tenants[].
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "service-grants".
+ */
+export interface ServiceGrant {
+  id: string;
+  user: string | User;
+  tenant: string | Tenant;
+  membership: string | TenantMembership;
+  module: 'web-builder' | 'legal-cases' | 'ecommerce-catalog';
+  role:
+    | 'none'
+    | 'editor'
+    | 'managing_partner'
+    | 'senior_associate'
+    | 'associate'
+    | 'paralegal'
+    | 'finance'
+    | 'viewer'
+    | 'direktur'
+    | 'pengacara_publik'
+    | 'bendahara'
+    | 'administrasi'
+    | 'internship'
+    | 'marketing';
+  scope: 'tenant' | 'branch';
+  branch?: (string | null) | Branch;
+  status: 'active' | 'inactive';
+  assignedBy?: (string | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * Halaman awal yang bisa disalin ke tenant baru. Setelah diterapkan, halaman menjadi milik tenant dan bebas diubah.
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1852,7 +2294,7 @@ export interface Template {
   description?: string | null;
   previewImage?: (string | null) | Media;
   /**
-   * Slug tema yang diterapkan ke tenant. Tanpa overwrite, hanya dipakai bila tenant masih memakai default-theme.
+   * Slug tema yang diterapkan ke tenant. Tanpa overwrite, hanya dipakai bila tenant belum punya tema.
    */
   themePreset?: (string | null) | Theme;
   /**
@@ -2058,6 +2500,30 @@ export interface Template {
                   id?: string | null;
                   blockName?: string | null;
                   blockType: 'LegalStats';
+                }
+              | {
+                  title?: string | null;
+                  subtitle?: string | null;
+                  id?: string | null;
+                  blockName?: string | null;
+                  blockType: 'LegalImpactStats';
+                }
+              | {
+                  title?: string | null;
+                  subtitle?: string | null;
+                  limit?: number | null;
+                  id?: string | null;
+                  blockName?: string | null;
+                  blockType: 'BranchNetwork';
+                }
+              | {
+                  title?: string | null;
+                  subtitle?: string | null;
+                  limit?: number | null;
+                  onlyFeatured?: boolean | null;
+                  id?: string | null;
+                  blockName?: string | null;
+                  blockType: 'CatalogGrid';
                 }
               | {
                   title: string;
@@ -3178,35 +3644,6 @@ export interface Template {
   createdAt: string;
 }
 /**
- * Dibuat otomatis saat slug halaman berubah. Redirect manual juga bisa ditambahkan di sini.
- *
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "redirects".
- */
-export interface Redirect {
-  id: string;
-  tenant?: (string | null) | Tenant;
-  /**
-   * Path lama, contoh: /tentang. Selalu diawali garis miring.
-   */
-  from: string;
-  /**
-   * Path baru (contoh: /tentang-kami) atau URL lengkap (https://...) untuk tujuan eksternal.
-   */
-  to: string;
-  statusCode: '301' | '302';
-  /**
-   * Ditandai sistem saat halaman di-rename. Boleh dihapus manual.
-   */
-  automatic?: boolean | null;
-  /**
-   * Opsional, mis. alasan redirect atau sumber tautan lama.
-   */
-  note?: string | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
  * Data acara + halaman desain undangan. Setelah acara dibuat, tambahkan tamu di menu "Tamu Undangan".
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3223,6 +3660,10 @@ export interface Event {
    * Dipakai untuk membedakan acara di admin. Kosongkan untuk dibuat otomatis dari nama acara.
    */
   slug?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
   dateStart: string;
   dateEnd?: string | null;
   timezone?: ('Asia/Jakarta' | 'Asia/Makassar' | 'Asia/Jayapura' | 'Asia/Singapore' | 'UTC') | null;
@@ -3358,6 +3799,10 @@ export interface Guest {
    * Aktif: tamu melihat 404 dan tidak bisa RSVP.
    */
   disabled?: boolean | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
   rsvpStatus?: ('pending' | 'attending' | 'not_attending') | null;
   rsvpPax?: number | null;
   rsvpMessage?: string | null;
@@ -3371,6 +3816,718 @@ export interface Guest {
   viewCount?: number | null;
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "matters".
+ */
+export interface Matter {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matterNumber?: string | null;
+  title: string;
+  matterType?: ('litigation' | 'non_litigation' | 'pro_bono') | null;
+  practiceArea?: ('perdata' | 'pidana' | 'tun' | 'korporasi' | 'haki' | 'ketenagakerjaan' | 'keluarga') | null;
+  status?: ('conflict_check' | 'open' | 'on_hold' | 'closed_won' | 'closed_lost' | 'archived') | null;
+  client: string | Contact;
+  opposingParties?: (string | Contact)[] | null;
+  leadLawyer: string | User;
+  assignedTeam?: (string | User)[] | null;
+  billingMethod?: ('hourly' | 'flat_fee' | 'retainer' | 'pro_bono') | null;
+  retainerBalance?: number | null;
+  courtDetails?: {
+    courtName?: string | null;
+    caseRegisterNumber?: string | null;
+    currentStage?:
+      | (
+          | 'pendaftaran'
+          | 'mediasi'
+          | 'jawaban'
+          | 'replik_duplik'
+          | 'pembuktian'
+          | 'kesimpulan'
+          | 'putusan'
+          | 'banding_kasasi'
+        )
+      | null;
+  };
+  timelineUpdates?:
+    | {
+        date?: string | null;
+        title?: string | null;
+        description?: string | null;
+        isVisibleToClient?: boolean | null;
+        id?: string | null;
+      }[]
+    | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "activities".
+ */
+export interface Activity {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  user?: (string | null) | User;
+  date: string;
+  activityType?:
+    ('drafting' | 'court_hearing' | 'client_meeting' | 'legal_research' | 'correspondence' | 'administration') | null;
+  description: string;
+  durationHours: number;
+  isBillable?: boolean | null;
+  approvalStatus?: ('draft' | 'submitted' | 'approved' | 'rejected') | null;
+  billingStatus?: ('unbilled' | 'invoiced' | 'paid') | null;
+  appliedRate?: number | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "dockets".
+ */
+export interface Docket {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  title: string;
+  eventType?: ('hearing' | 'statutory_deadline' | 'internal_deadline' | 'meeting') | null;
+  startDateTime: string;
+  location?: string | null;
+  pic?: (string | User)[] | null;
+  reminderSent?: boolean | null;
+  notes?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "legal-documents".
+ */
+export interface LegalDocument {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  documentCategory?:
+    ('power_of_attorney' | 'pleading' | 'evidence' | 'court_decision' | 'contract' | 'correspondence') | null;
+  documentNumber?: string | null;
+  isSharedWithClient?: boolean | null;
+  uploadedBy?: (string | null) | User;
+  notes?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  _objectKey?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  url?: string | null;
+  thumbnailURL?: string | null;
+  filename?: string | null;
+  mimeType?: string | null;
+  filesize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  focalX?: number | null;
+  focalY?: number | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoices".
+ */
+export interface Invoice {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  invoiceNumber?: string | null;
+  client: string | Contact;
+  matter: string | Matter;
+  billedActivities?: (string | Activity)[] | null;
+  billedExpenses?: (string | Expense)[] | null;
+  manualAmount?: number | null;
+  retainerApplied?: number | null;
+  issueDate: string;
+  dueDate: string;
+  subtotal?: number | null;
+  taxPercentage?: number | null;
+  taxAmount?: number | null;
+  totalAmount?: number | null;
+  balanceDue?: number | null;
+  /**
+   * Payments received to date; drives balanceDue.
+   */
+  amountPaid?: number | null;
+  status?: ('draft' | 'sent' | 'partially_paid' | 'paid' | 'overdue' | 'void') | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "expenses".
+ */
+export interface Expense {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  incurredBy: string | User;
+  date: string;
+  category?:
+    ('court_fee' | 'stamp_duty' | 'travel_accommodation' | 'courier_notary' | 'expert_witness' | 'other') | null;
+  description: string;
+  amount: number;
+  receipt?: (string | null) | LegalDocument;
+  isReimbursable?: boolean | null;
+  approvalStatus?: ('submitted' | 'approved' | 'rejected') | null;
+  billingStatus?: ('unbilled' | 'invoiced' | 'reimbursed') | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tasks".
+ */
+export interface Task {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  title: string;
+  description?: string | null;
+  assignedTo: string | User;
+  assignedBy?: (string | null) | User;
+  dueDate: string;
+  priority?: ('low' | 'medium' | 'high' | 'urgent') | null;
+  status?: ('todo' | 'in_progress' | 'review' | 'done') | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "retainer-transactions".
+ */
+export interface RetainerTransaction {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  client: string | Contact;
+  transactionType: 'deposit' | 'deduction' | 'refund';
+  amount: number;
+  transactionDate: string;
+  referenceInvoice?: (string | null) | Invoice;
+  paymentMethod?: ('bank_transfer' | 'virtual_account' | 'cash' | 'invoice_offset') | null;
+  notes?: string | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Kategori untuk katalog produk UMKM.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "product-categories".
+ */
+export interface ProductCategory {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  name: string;
+  slug: string;
+  image?: (string | null) | Media;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "products".
+ */
+export interface Product {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  name: string;
+  slug: string;
+  sku?: string | null;
+  category?: (string | null) | ProductCategory;
+  price?: number | null;
+  discountPrice?: number | null;
+  images?: (string | Media)[] | null;
+  description?: string | null;
+  variants?:
+    | {
+        name: string;
+        value?: string | null;
+        priceDelta?: number | null;
+        id?: string | null;
+      }[]
+    | null;
+  stockStatus: 'in-stock' | 'pre-order' | 'out-of-stock';
+  /**
+   * Contoh: 62812xxxxxxx (tanpa +). Dipakai tombol pesan di website.
+   */
+  whatsappNumber?: string | null;
+  isFeatured?: boolean | null;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Lead/pertanyaan dari katalog (opsional, sebelum checkout WhatsApp).
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "catalog-inquiries".
+ */
+export interface CatalogInquiry {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  customerName: string;
+  customerPhone: string;
+  product?: (string | null) | Product;
+  variant?: string | null;
+  quantity?: number | null;
+  notes?: string | null;
+  status: 'new' | 'contacted' | 'completed';
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * MCP credentials. A key acts as its owner, so keys can only be created for the signed-in internal user.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "payload-mcp-api-keys".
+ */
+export interface PayloadMcpApiKey {
+  id: string;
+  /**
+   * The user that the API key is associated with.
+   */
+  user: string | User;
+  /**
+   * A useful label for the API key.
+   */
+  label?: string | null;
+  /**
+   * The purpose of the API key.
+   */
+  description?: string | null;
+  users?: {
+    /**
+     * Allow clients to find users.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create users.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update users.
+     */
+    update?: boolean | null;
+  };
+  media?: {
+    /**
+     * Allow clients to find media.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to update media.
+     */
+    update?: boolean | null;
+  };
+  tenants?: {
+    /**
+     * Allow clients to find tenants.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create tenants.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update tenants.
+     */
+    update?: boolean | null;
+  };
+  redirects?: {
+    /**
+     * Allow clients to find redirects.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create redirects.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update redirects.
+     */
+    update?: boolean | null;
+  };
+  members?: {
+    /**
+     * Allow clients to find members.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create members.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update members.
+     */
+    update?: boolean | null;
+  };
+  branches?: {
+    /**
+     * Allow clients to find branches.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create branches.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update branches.
+     */
+    update?: boolean | null;
+  };
+  tenantMemberships?: {
+    /**
+     * Allow clients to find tenant-memberships.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create tenant-memberships.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update tenant-memberships.
+     */
+    update?: boolean | null;
+  };
+  serviceGrants?: {
+    /**
+     * Allow clients to find service-grants.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create service-grants.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update service-grants.
+     */
+    update?: boolean | null;
+  };
+  auditLogs?: {
+    /**
+     * Allow clients to find audit-logs.
+     */
+    find?: boolean | null;
+  };
+  impersonationSessions?: {
+    /**
+     * Allow clients to find impersonation-sessions.
+     */
+    find?: boolean | null;
+  };
+  pages?: {
+    /**
+     * Allow clients to find pages.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create pages.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update pages.
+     */
+    update?: boolean | null;
+  };
+  themes?: {
+    /**
+     * Allow clients to find themes.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create themes.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update themes.
+     */
+    update?: boolean | null;
+  };
+  templates?: {
+    /**
+     * Allow clients to find templates.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create templates.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update templates.
+     */
+    update?: boolean | null;
+  };
+  posts?: {
+    /**
+     * Allow clients to find posts.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create posts.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update posts.
+     */
+    update?: boolean | null;
+  };
+  events?: {
+    /**
+     * Allow clients to find events.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create events.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update events.
+     */
+    update?: boolean | null;
+  };
+  guests?: {
+    /**
+     * Allow clients to find guests.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create guests.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update guests.
+     */
+    update?: boolean | null;
+  };
+  contacts?: {
+    /**
+     * Allow clients to find contacts.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create contacts.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update contacts.
+     */
+    update?: boolean | null;
+  };
+  matters?: {
+    /**
+     * Allow clients to find matters.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create matters.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update matters.
+     */
+    update?: boolean | null;
+  };
+  activities?: {
+    /**
+     * Allow clients to find activities.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create activities.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update activities.
+     */
+    update?: boolean | null;
+  };
+  dockets?: {
+    /**
+     * Allow clients to find dockets.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create dockets.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update dockets.
+     */
+    update?: boolean | null;
+  };
+  legalDocuments?: {
+    /**
+     * Allow clients to find legal-documents.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to update legal-documents.
+     */
+    update?: boolean | null;
+  };
+  invoices?: {
+    /**
+     * Allow clients to find invoices.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create invoices.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update invoices.
+     */
+    update?: boolean | null;
+  };
+  tasks?: {
+    /**
+     * Allow clients to find tasks.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create tasks.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update tasks.
+     */
+    update?: boolean | null;
+  };
+  expenses?: {
+    /**
+     * Allow clients to find expenses.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create expenses.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update expenses.
+     */
+    update?: boolean | null;
+  };
+  retainerTransactions?: {
+    /**
+     * Allow clients to find retainer-transactions.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create retainer-transactions.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update retainer-transactions.
+     */
+    update?: boolean | null;
+  };
+  productCategories?: {
+    /**
+     * Allow clients to find product-categories.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create product-categories.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update product-categories.
+     */
+    update?: boolean | null;
+  };
+  products?: {
+    /**
+     * Allow clients to find products.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create products.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update products.
+     */
+    update?: boolean | null;
+  };
+  catalogInquiries?: {
+    /**
+     * Allow clients to find catalog-inquiries.
+     */
+    find?: boolean | null;
+    /**
+     * Allow clients to create catalog-inquiries.
+     */
+    create?: boolean | null;
+    /**
+     * Allow clients to update catalog-inquiries.
+     */
+    update?: boolean | null;
+  };
+  'payload-mcp-resource'?: {
+    /**
+     * Architecture, three-core module map, tenant/service-role model, and safe MCP usage rules for this project.
+     */
+    projectGuidelines?: boolean | null;
+  };
+  updatedAt: string;
+  createdAt: string;
+  enableAPIKey?: boolean | null;
+  apiKey?: string | null;
+  apiKeyIndex?: string | null;
+  hasAPIKey?: boolean | null;
+  collection: 'payload-mcp-api-keys';
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3405,6 +4562,38 @@ export interface PayloadLockedDocument {
         value: string | Media;
       } | null)
     | ({
+        relationTo: 'tenants';
+        value: string | Tenant;
+      } | null)
+    | ({
+        relationTo: 'redirects';
+        value: string | Redirect;
+      } | null)
+    | ({
+        relationTo: 'members';
+        value: string | Member;
+      } | null)
+    | ({
+        relationTo: 'branches';
+        value: string | Branch;
+      } | null)
+    | ({
+        relationTo: 'audit-logs';
+        value: string | AuditLog;
+      } | null)
+    | ({
+        relationTo: 'impersonation-sessions';
+        value: string | ImpersonationSession;
+      } | null)
+    | ({
+        relationTo: 'tenant-memberships';
+        value: string | TenantMembership;
+      } | null)
+    | ({
+        relationTo: 'service-grants';
+        value: string | ServiceGrant;
+      } | null)
+    | ({
         relationTo: 'pages';
         value: string | Page;
       } | null)
@@ -3413,24 +4602,12 @@ export interface PayloadLockedDocument {
         value: string | Theme;
       } | null)
     | ({
-        relationTo: 'tenants';
-        value: string | Tenant;
-      } | null)
-    | ({
         relationTo: 'templates';
         value: string | Template;
       } | null)
     | ({
-        relationTo: 'redirects';
-        value: string | Redirect;
-      } | null)
-    | ({
         relationTo: 'posts';
         value: string | Post;
-      } | null)
-    | ({
-        relationTo: 'members';
-        value: string | Member;
       } | null)
     | ({
         relationTo: 'events';
@@ -3439,12 +4616,69 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'guests';
         value: string | Guest;
+      } | null)
+    | ({
+        relationTo: 'contacts';
+        value: string | Contact;
+      } | null)
+    | ({
+        relationTo: 'matters';
+        value: string | Matter;
+      } | null)
+    | ({
+        relationTo: 'activities';
+        value: string | Activity;
+      } | null)
+    | ({
+        relationTo: 'dockets';
+        value: string | Docket;
+      } | null)
+    | ({
+        relationTo: 'legal-documents';
+        value: string | LegalDocument;
+      } | null)
+    | ({
+        relationTo: 'invoices';
+        value: string | Invoice;
+      } | null)
+    | ({
+        relationTo: 'tasks';
+        value: string | Task;
+      } | null)
+    | ({
+        relationTo: 'expenses';
+        value: string | Expense;
+      } | null)
+    | ({
+        relationTo: 'retainer-transactions';
+        value: string | RetainerTransaction;
+      } | null)
+    | ({
+        relationTo: 'product-categories';
+        value: string | ProductCategory;
+      } | null)
+    | ({
+        relationTo: 'products';
+        value: string | Product;
+      } | null)
+    | ({
+        relationTo: 'catalog-inquiries';
+        value: string | CatalogInquiry;
+      } | null)
+    | ({
+        relationTo: 'payload-mcp-api-keys';
+        value: string | PayloadMcpApiKey;
       } | null);
   globalSlug?: string | null;
-  user: {
-    relationTo: 'users';
-    value: string | User;
-  };
+  user:
+    | {
+        relationTo: 'users';
+        value: string | User;
+      }
+    | {
+        relationTo: 'payload-mcp-api-keys';
+        value: string | PayloadMcpApiKey;
+      };
   updatedAt: string;
   createdAt: string;
 }
@@ -3454,10 +4688,15 @@ export interface PayloadLockedDocument {
  */
 export interface PayloadPreference {
   id: string;
-  user: {
-    relationTo: 'users';
-    value: string | User;
-  };
+  user:
+    | {
+        relationTo: 'users';
+        value: string | User;
+      }
+    | {
+        relationTo: 'payload-mcp-api-keys';
+        value: string | PayloadMcpApiKey;
+      };
   key?: string | null;
   value?:
     | {
@@ -3487,12 +4726,30 @@ export interface PayloadMigration {
  * via the `definition` "users_select".
  */
 export interface UsersSelect<T extends boolean = true> {
+  name?: T;
   role?: T;
+  webServiceRole?: T;
+  legalServiceRole?: T;
+  catalogServiceRole?: T;
+  hourlyRate?: T;
+  phoneNumber?: T;
+  clientProfile?: T;
   ssoManaged?: T;
   tenants?:
     | T
     | {
         tenant?: T;
+        tenantRole?: T;
+        branch?: T;
+        webServiceRole?: T;
+        webServiceScope?: T;
+        webServiceBranch?: T;
+        legalServiceRole?: T;
+        legalServiceScope?: T;
+        legalServiceBranch?: T;
+        catalogServiceRole?: T;
+        catalogServiceScope?: T;
+        catalogServiceBranch?: T;
         id?: T;
       };
   updatedAt?: T;
@@ -3520,6 +4777,7 @@ export interface UsersSelect<T extends boolean = true> {
 export interface MediaSelect<T extends boolean = true> {
   tenant?: T;
   alt?: T;
+  branch?: T;
   _objectKey?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -3579,6 +4837,336 @@ export interface MediaSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tenants_select".
+ */
+export interface TenantsSelect<T extends boolean = true> {
+  name?: T;
+  slug?: T;
+  type?: T;
+  isRootPlatform?: T;
+  status?: T;
+  workspaceCategory?: T;
+  enabledModules?: T;
+  legalOrganizationType?: T;
+  hasMultipleBranches?: T;
+  customDomains?:
+    | T
+    | {
+        domain?: T;
+        verified?: T;
+        isPrimary?: T;
+        id?: T;
+      };
+  branding?:
+    | T
+    | {
+        brandName?: T;
+        logoLight?: T;
+        logoDark?: T;
+        favicon?: T;
+        primaryColor?: T;
+        accentColor?: T;
+        hidePlatformCredit?: T;
+      };
+  whiteLabel?:
+    | T
+    | {
+        poweredByLabel?: T;
+        login?:
+          | T
+          | {
+              title?: T;
+              subtitle?: T;
+              background?: T;
+            };
+        email?:
+          | T
+          | {
+              fromName?: T;
+              fromAddress?: T;
+              replyTo?: T;
+              logo?: T;
+            };
+        support?:
+          | T
+          | {
+              email?: T;
+              url?: T;
+              docsUrl?: T;
+            };
+        locale?: T;
+        timezone?: T;
+      };
+  entitlements?:
+    | T
+    | {
+        maxUsers?: T;
+        maxBranches?: T;
+        maxStorageMB?: T;
+        mcpEnabled?: T;
+        whiteLabelFeatures?:
+          | T
+          | {
+              customDomain?: T;
+              hidePlatformCredit?: T;
+              customCode?: T;
+              customEmailBranding?: T;
+            };
+      };
+  defaultLayoutMode?: T;
+  navigation?:
+    | T
+    | {
+        enabled?: T;
+        style?: T;
+        brandName?: T;
+        categories?:
+          | T
+          | {
+              label?: T;
+              page?: T;
+              href?: T;
+              items?:
+                | T
+                | {
+                    label?: T;
+                    description?: T;
+                    page?: T;
+                    href?: T;
+                    isFeatured?: T;
+                    image?: T;
+                    id?: T;
+                  };
+              id?: T;
+            };
+        languages?:
+          | T
+          | {
+              code?: T;
+              label?: T;
+              name?: T;
+              flag?: T;
+              id?: T;
+            };
+        loginCta?:
+          | T
+          | {
+              label?: T;
+              href?: T;
+            };
+      };
+  footer?:
+    | T
+    | {
+        enabled?: T;
+        style?: T;
+        companyName?: T;
+        tagline?: T;
+        year?: T;
+        columns?:
+          | T
+          | {
+              title?: T;
+              links?:
+                | T
+                | {
+                    label?: T;
+                    page?: T;
+                    href?: T;
+                    id?: T;
+                  };
+              id?: T;
+            };
+      };
+  codeInjection?:
+    | T
+    | {
+        customCss?: T;
+        customJs?: T;
+      };
+  favicon?: T;
+  themePreset?: T;
+  defaultThemePreset?: T;
+  seo?:
+    | T
+    | {
+        title?: T;
+        description?: T;
+        noIndex?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects_select".
+ */
+export interface RedirectsSelect<T extends boolean = true> {
+  tenant?: T;
+  from?: T;
+  to?: T;
+  statusCode?: T;
+  automatic?: T;
+  note?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "members_select".
+ */
+export interface MembersSelect<T extends boolean = true> {
+  tenant?: T;
+  name?: T;
+  slug?: T;
+  cover?: T;
+  position?: T;
+  status?: T;
+  categories?: T;
+  order?: T;
+  publishedAt?: T;
+  excerpt?: T;
+  bio?: T;
+  email?: T;
+  phone?: T;
+  website?: T;
+  user?: T;
+  showOnWebsite?: T;
+  address?: T;
+  socialLinks?:
+    | T
+    | {
+        platform?: T;
+        url?: T;
+        id?: T;
+      };
+  experience?:
+    | T
+    | {
+        role?: T;
+        organization?: T;
+        period?: T;
+        location?: T;
+        description?: T;
+        id?: T;
+      };
+  education?:
+    | T
+    | {
+        institution?: T;
+        degree?: T;
+        field?: T;
+        period?: T;
+        description?: T;
+        id?: T;
+      };
+  skills?: T;
+  certifications?:
+    | T
+    | {
+        name?: T;
+        issuer?: T;
+        year?: T;
+        id?: T;
+      };
+  branch?: T;
+  meta?:
+    | T
+    | {
+        title?: T;
+        description?: T;
+        image?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "branches_select".
+ */
+export interface BranchesSelect<T extends boolean = true> {
+  tenant?: T;
+  name?: T;
+  slug?: T;
+  address?: T;
+  city?: T;
+  phone?: T;
+  isMainBranch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-logs_select".
+ */
+export interface AuditLogsSelect<T extends boolean = true> {
+  action?: T;
+  actor?: T;
+  tenant?: T;
+  targetCollection?: T;
+  targetID?: T;
+  before?: T;
+  after?: T;
+  ip?: T;
+  userAgent?: T;
+  impersonation?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "impersonation-sessions_select".
+ */
+export interface ImpersonationSessionsSelect<T extends boolean = true> {
+  actor?: T;
+  tenant?: T;
+  token?: T;
+  reason?: T;
+  scopes?: T;
+  status?: T;
+  expiresAt?: T;
+  revokedAt?: T;
+  revokedBy?: T;
+  ip?: T;
+  userAgent?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tenant-memberships_select".
+ */
+export interface TenantMembershipsSelect<T extends boolean = true> {
+  user?: T;
+  tenant?: T;
+  tenantRole?: T;
+  branch?: T;
+  status?: T;
+  assignedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "service-grants_select".
+ */
+export interface ServiceGrantsSelect<T extends boolean = true> {
+  user?: T;
+  tenant?: T;
+  membership?: T;
+  module?: T;
+  role?: T;
+  scope?: T;
+  branch?: T;
+  status?: T;
+  assignedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "pages_select".
  */
 export interface PagesSelect<T extends boolean = true> {
@@ -3588,6 +5176,7 @@ export interface PagesSelect<T extends boolean = true> {
   parent?: T;
   themePreset?: T;
   layoutMode?: T;
+  branch?: T;
   canvasBlocks?:
     | T
     | {
@@ -3670,6 +5259,33 @@ export interface PagesSelect<T extends boolean = true> {
               activeClients?: T;
               aiAccuracy?: T;
               uptime?: T;
+              id?: T;
+              blockName?: T;
+            };
+        LegalImpactStats?:
+          | T
+          | {
+              title?: T;
+              subtitle?: T;
+              id?: T;
+              blockName?: T;
+            };
+        BranchNetwork?:
+          | T
+          | {
+              title?: T;
+              subtitle?: T;
+              limit?: T;
+              id?: T;
+              blockName?: T;
+            };
+        CatalogGrid?:
+          | T
+          | {
+              title?: T;
+              subtitle?: T;
+              limit?: T;
+              onlyFeatured?: T;
               id?: T;
               blockName?: T;
             };
@@ -4603,109 +6219,6 @@ export interface ThemesSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "tenants_select".
- */
-export interface TenantsSelect<T extends boolean = true> {
-  name?: T;
-  slug?: T;
-  type?: T;
-  status?: T;
-  hosts?:
-    | T
-    | {
-        host?: T;
-        kind?: T;
-        verified?: T;
-        isPrimary?: T;
-        id?: T;
-      };
-  exposeSubpath?: T;
-  defaultLayoutMode?: T;
-  navigation?:
-    | T
-    | {
-        enabled?: T;
-        style?: T;
-        brandName?: T;
-        categories?:
-          | T
-          | {
-              label?: T;
-              page?: T;
-              href?: T;
-              items?:
-                | T
-                | {
-                    label?: T;
-                    description?: T;
-                    page?: T;
-                    href?: T;
-                    isFeatured?: T;
-                    image?: T;
-                    id?: T;
-                  };
-              id?: T;
-            };
-        languages?:
-          | T
-          | {
-              code?: T;
-              label?: T;
-              name?: T;
-              flag?: T;
-              id?: T;
-            };
-        loginCta?:
-          | T
-          | {
-              label?: T;
-              href?: T;
-            };
-      };
-  footer?:
-    | T
-    | {
-        enabled?: T;
-        style?: T;
-        companyName?: T;
-        tagline?: T;
-        year?: T;
-        columns?:
-          | T
-          | {
-              title?: T;
-              links?:
-                | T
-                | {
-                    label?: T;
-                    page?: T;
-                    href?: T;
-                    id?: T;
-                  };
-              id?: T;
-            };
-      };
-  codeInjection?:
-    | T
-    | {
-        customCss?: T;
-        customJs?: T;
-      };
-  favicon?: T;
-  themePreset?: T;
-  seo?:
-    | T
-    | {
-        title?: T;
-        description?: T;
-        noIndex?: T;
-      };
-  domain?: T;
-  updatedAt?: T;
-  createdAt?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "templates_select".
  */
 export interface TemplatesSelect<T extends boolean = true> {
@@ -4869,6 +6382,33 @@ export interface TemplatesSelect<T extends boolean = true> {
                     activeClients?: T;
                     aiAccuracy?: T;
                     uptime?: T;
+                    id?: T;
+                    blockName?: T;
+                  };
+              LegalImpactStats?:
+                | T
+                | {
+                    title?: T;
+                    subtitle?: T;
+                    id?: T;
+                    blockName?: T;
+                  };
+              BranchNetwork?:
+                | T
+                | {
+                    title?: T;
+                    subtitle?: T;
+                    limit?: T;
+                    id?: T;
+                    blockName?: T;
+                  };
+              CatalogGrid?:
+                | T
+                | {
+                    title?: T;
+                    subtitle?: T;
+                    limit?: T;
+                    onlyFeatured?: T;
                     id?: T;
                     blockName?: T;
                   };
@@ -5777,20 +7317,6 @@ export interface TemplatesSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "redirects_select".
- */
-export interface RedirectsSelect<T extends boolean = true> {
-  tenant?: T;
-  from?: T;
-  to?: T;
-  statusCode?: T;
-  automatic?: T;
-  note?: T;
-  updatedAt?: T;
-  createdAt?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "posts_select".
  */
 export interface PostsSelect<T extends boolean = true> {
@@ -5799,77 +7325,11 @@ export interface PostsSelect<T extends boolean = true> {
   slug?: T;
   publishedAt?: T;
   author?: T;
+  branch?: T;
   excerpt?: T;
   cover?: T;
   categories?: T;
   content?: T;
-  meta?:
-    | T
-    | {
-        title?: T;
-        description?: T;
-        image?: T;
-      };
-  updatedAt?: T;
-  createdAt?: T;
-  _status?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "members_select".
- */
-export interface MembersSelect<T extends boolean = true> {
-  tenant?: T;
-  name?: T;
-  slug?: T;
-  cover?: T;
-  position?: T;
-  status?: T;
-  categories?: T;
-  order?: T;
-  publishedAt?: T;
-  excerpt?: T;
-  bio?: T;
-  email?: T;
-  phone?: T;
-  website?: T;
-  address?: T;
-  socialLinks?:
-    | T
-    | {
-        platform?: T;
-        url?: T;
-        id?: T;
-      };
-  experience?:
-    | T
-    | {
-        role?: T;
-        organization?: T;
-        period?: T;
-        location?: T;
-        description?: T;
-        id?: T;
-      };
-  education?:
-    | T
-    | {
-        institution?: T;
-        degree?: T;
-        field?: T;
-        period?: T;
-        description?: T;
-        id?: T;
-      };
-  skills?: T;
-  certifications?:
-    | T
-    | {
-        name?: T;
-        issuer?: T;
-        year?: T;
-        id?: T;
-      };
   meta?:
     | T
     | {
@@ -5889,6 +7349,7 @@ export interface EventsSelect<T extends boolean = true> {
   tenant?: T;
   title?: T;
   slug?: T;
+  branch?: T;
   dateStart?: T;
   dateEnd?: T;
   timezone?: T;
@@ -5957,6 +7418,7 @@ export interface GuestsSelect<T extends boolean = true> {
   linkSlug?: T;
   invitationCode?: T;
   disabled?: T;
+  branch?: T;
   rsvpStatus?: T;
   rsvpPax?: T;
   rsvpMessage?: T;
@@ -5967,6 +7429,476 @@ export interface GuestsSelect<T extends boolean = true> {
   viewCount?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "contacts_select".
+ */
+export interface ContactsSelect<T extends boolean = true> {
+  tenant?: T;
+  fullName?: T;
+  entityType?: T;
+  category?: T;
+  identityNumber?: T;
+  email?: T;
+  phone?: T;
+  address?: T;
+  picName?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "matters_select".
+ */
+export interface MattersSelect<T extends boolean = true> {
+  tenant?: T;
+  matterNumber?: T;
+  title?: T;
+  matterType?: T;
+  practiceArea?: T;
+  status?: T;
+  client?: T;
+  opposingParties?: T;
+  leadLawyer?: T;
+  assignedTeam?: T;
+  billingMethod?: T;
+  retainerBalance?: T;
+  courtDetails?:
+    | T
+    | {
+        courtName?: T;
+        caseRegisterNumber?: T;
+        currentStage?: T;
+      };
+  timelineUpdates?:
+    | T
+    | {
+        date?: T;
+        title?: T;
+        description?: T;
+        isVisibleToClient?: T;
+        id?: T;
+      };
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "activities_select".
+ */
+export interface ActivitiesSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  user?: T;
+  date?: T;
+  activityType?: T;
+  description?: T;
+  durationHours?: T;
+  isBillable?: T;
+  approvalStatus?: T;
+  billingStatus?: T;
+  appliedRate?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "dockets_select".
+ */
+export interface DocketsSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  title?: T;
+  eventType?: T;
+  startDateTime?: T;
+  location?: T;
+  pic?: T;
+  reminderSent?: T;
+  notes?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "legal-documents_select".
+ */
+export interface LegalDocumentsSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  documentCategory?: T;
+  documentNumber?: T;
+  isSharedWithClient?: T;
+  uploadedBy?: T;
+  notes?: T;
+  branch?: T;
+  _objectKey?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  url?: T;
+  thumbnailURL?: T;
+  filename?: T;
+  mimeType?: T;
+  filesize?: T;
+  width?: T;
+  height?: T;
+  focalX?: T;
+  focalY?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoices_select".
+ */
+export interface InvoicesSelect<T extends boolean = true> {
+  tenant?: T;
+  invoiceNumber?: T;
+  client?: T;
+  matter?: T;
+  billedActivities?: T;
+  billedExpenses?: T;
+  manualAmount?: T;
+  retainerApplied?: T;
+  issueDate?: T;
+  dueDate?: T;
+  subtotal?: T;
+  taxPercentage?: T;
+  taxAmount?: T;
+  totalAmount?: T;
+  balanceDue?: T;
+  amountPaid?: T;
+  status?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "tasks_select".
+ */
+export interface TasksSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  title?: T;
+  description?: T;
+  assignedTo?: T;
+  assignedBy?: T;
+  dueDate?: T;
+  priority?: T;
+  status?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "expenses_select".
+ */
+export interface ExpensesSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  incurredBy?: T;
+  date?: T;
+  category?: T;
+  description?: T;
+  amount?: T;
+  receipt?: T;
+  isReimbursable?: T;
+  approvalStatus?: T;
+  billingStatus?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "retainer-transactions_select".
+ */
+export interface RetainerTransactionsSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  client?: T;
+  transactionType?: T;
+  amount?: T;
+  transactionDate?: T;
+  referenceInvoice?: T;
+  paymentMethod?: T;
+  notes?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "product-categories_select".
+ */
+export interface ProductCategoriesSelect<T extends boolean = true> {
+  tenant?: T;
+  name?: T;
+  slug?: T;
+  image?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "products_select".
+ */
+export interface ProductsSelect<T extends boolean = true> {
+  tenant?: T;
+  name?: T;
+  slug?: T;
+  sku?: T;
+  category?: T;
+  price?: T;
+  discountPrice?: T;
+  images?: T;
+  description?: T;
+  variants?:
+    | T
+    | {
+        name?: T;
+        value?: T;
+        priceDelta?: T;
+        id?: T;
+      };
+  stockStatus?: T;
+  whatsappNumber?: T;
+  isFeatured?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "catalog-inquiries_select".
+ */
+export interface CatalogInquiriesSelect<T extends boolean = true> {
+  tenant?: T;
+  customerName?: T;
+  customerPhone?: T;
+  product?: T;
+  variant?: T;
+  quantity?: T;
+  notes?: T;
+  status?: T;
+  branch?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "payload-mcp-api-keys_select".
+ */
+export interface PayloadMcpApiKeysSelect<T extends boolean = true> {
+  user?: T;
+  label?: T;
+  description?: T;
+  users?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  media?:
+    | T
+    | {
+        find?: T;
+        update?: T;
+      };
+  tenants?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  redirects?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  members?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  branches?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  tenantMemberships?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  serviceGrants?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  auditLogs?:
+    | T
+    | {
+        find?: T;
+      };
+  impersonationSessions?:
+    | T
+    | {
+        find?: T;
+      };
+  pages?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  themes?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  templates?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  posts?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  events?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  guests?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  contacts?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  matters?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  activities?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  dockets?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  legalDocuments?:
+    | T
+    | {
+        find?: T;
+        update?: T;
+      };
+  invoices?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  tasks?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  expenses?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  retainerTransactions?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  productCategories?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  products?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  catalogInquiries?:
+    | T
+    | {
+        find?: T;
+        create?: T;
+        update?: T;
+      };
+  'payload-mcp-resource'?:
+    | T
+    | {
+        projectGuidelines?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+  enableAPIKey?: T;
+  apiKey?: T;
+  apiKeyIndex?: T;
+  hasAPIKey?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

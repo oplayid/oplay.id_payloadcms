@@ -1,47 +1,49 @@
 import { getPayload } from 'payload'
+
+import type { User } from '../../src/payload-types.js'
 import config from '../../src/payload.config.js'
 
-export const testUser = {
-  email: 'dev@payloadcms.com',
+export const superadminUser = {
+  email: 'superadmin-test@payloadcms.com',
+  password: 'test',
+  role: 'superadmin' as const,
+}
+
+export const memberUser = {
+  email: 'member-test@payloadcms.com',
   password: 'test',
   role: 'member' as const,
 }
 
-/**
- * Seeds a test user for e2e admin tests.
- */
-export async function seedTestUser(): Promise<void> {
+/** Backwards-compatible alias used by older tests. */
+export const testUser = superadminUser
+
+type TestUserData = Pick<User, 'email' | 'role'> & { password: string }
+
+export async function seedTestUser(user: TestUserData = superadminUser): Promise<void> {
   const payload = await getPayload({ config })
 
-  // Delete existing test user if any
   await payload.delete({
     collection: 'users',
-    where: {
-      email: {
-        equals: testUser.email,
-      },
-    },
+    where: { email: { equals: user.email } },
   })
 
-  // Create fresh test user
   await payload.create({
     collection: 'users',
-    data: testUser,
+    data: user,
   })
 }
 
-/**
- * Cleans up test user after tests
- */
-export async function cleanupTestUser(): Promise<void> {
+export async function cleanupTestUser(user: TestUserData = superadminUser): Promise<void> {
   const payload = await getPayload({ config })
 
   await payload.delete({
     collection: 'users',
-    where: {
-      email: {
-        equals: testUser.email,
-      },
-    },
+    where: { email: { equals: user.email } },
   })
+}
+
+export async function cleanupTestUsers(): Promise<void> {
+  await cleanupTestUser(superadminUser)
+  await cleanupTestUser(memberUser)
 }

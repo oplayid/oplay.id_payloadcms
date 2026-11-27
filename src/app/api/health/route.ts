@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 
+import { getEmailDriver } from '@/lib/email'
+
 /**
  * Liveness probe untuk Docker HEALTHCHECK / Coolify.
  *
@@ -11,10 +13,18 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
 export function GET() {
+  let emailDriver = 'unknown'
+  try {
+    emailDriver = getEmailDriver()
+  } catch {
+    emailDriver = 'invalid'
+  }
+
   return NextResponse.json(
     {
       status: 'ok',
       version: process.env.APP_VERSION || '1.0.0',
+      emailDriver,
       timestamp: new Date().toISOString(),
     },
     { headers: { 'Cache-Control': 'no-store' } },

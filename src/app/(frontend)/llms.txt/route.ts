@@ -4,27 +4,33 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Page, Tenant } from '@/payload-types'
-import { getOriginFromHost, isPlatformHost, localizePath, normalizeHost } from '@/lib/urls'
-import { extractPagePath } from '@/lib/pagePaths'
-import { findPlatformTenant, getTenantBasePath } from '@/lib/site'
+import {
+  localizePath,
+  getOriginFromHost,
+  getProtocolForHost,
+} from '@/lib/webbuilder/urls'
+import { extractPagePath } from '@/lib/webbuilder/pagePaths'
+import { getTenantBasePath, getTenantPrimaryHost } from '@/lib/webbuilder/site'
+import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
+import { getTenantBranding } from '@/lib/webbuilder/tenantBranding'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   const headersList = await headers()
-  const host = normalizeHost(headersList.get('host'))
-  const origin = getOriginFromHost(headersList.get('host'))
+  const hostHeader = headersList.get('host')
+  const resolved = await resolveTenantByHost(hostHeader)
+  const origin = getOriginFromHost(hostHeader)
   const payload = await getPayload({ config })
-  const platform = await findPlatformTenant()
+  const platform = resolved?.tenant
+  const branding = await getTenantBranding(platform)
 
-  let markdown = `# OPLAY.ID — Platform Website Builder & Legal Tech Ecosystem
+  let markdown = `# ${branding.brandName}
 
-> Platform multi-tenant untuk individu, profesional, dan organisasi. Setiap tenant memiliki halaman, tema, dan domain sendiri.
+> Situs multi-tenant: setiap tenant memiliki halaman, tema, subdomain dari slug, custom domain terverifikasi, dan akses subpath di domain platform.
 
 ## Navigasi Utama
 - [Beranda](${origin})
-- [Dokumentasi](${origin}/docs)
-- [Perusahaan](${origin}/company)
 
 `
 
@@ -50,11 +56,12 @@ export async function GET() {
     markdown += '\n'
   }
 
-  if (isPlatformHost(host)) {
+  if (resolved?.match === 'root-platform') {
     const tenants = await payload.find({
       collection: 'tenants',
       where: {
         and: [
+          { isRootPlatform: { not_equals: true } },
           { type: { not_equals: 'platform' } },
           { status: { not_equals: 'suspended' } },
         ],
@@ -67,7 +74,9 @@ export async function GET() {
     if (tenants.docs.length > 0) {
       markdown += `## Direktori Tenant\n`
       for (const tenant of tenants.docs as Array<Tenant & { name: string; slug?: string | null }>) {
-        markdown += `- [${tenant.name}](${origin}${getTenantBasePath(tenant)})\n`
+        const host = getTenantPrimaryHost(tenant) || ''
+        const tenantOrigin = host ? `${getProtocolForHost(host)}://${host}` : origin
+        markdown += `- [${tenant.name}](${tenantOrigin}${getTenantBasePath(tenant)})\n`
       }
     }
   }

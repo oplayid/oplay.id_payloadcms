@@ -1,48 +1,53 @@
 // src/app/api/sso/callback/route.ts
-import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { cookies } from 'next/headers'
+import { randomBytes } from 'node:crypto'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { NextResponse } from 'next/server'
-import { getServerURL } from '@/lib/urls'
+
+import {
+  ADMIN_GATE_COOKIE,
+  ADMIN_GATE_VALUE,
+  getLoginDestination,
+  LOGIN_GATE_COOKIE,
+  LOGIN_GATE_MAX_AGE,
+  LOGIN_GATE_VALUE,
+} from '@/lib/authFlow'
+import {
+  createSSOSessionTicket,
+  readSSOStartState,
+} from '@/lib/ssoTicket'
+import {
+  findPlatformTenantByHost,
+  resolveTenantByHost,
+} from '@/lib/webbuilder/resolveTenantByHost'
+import { getServerURL } from '@/lib/webbuilder/urls'
 
 export const dynamic = 'force-dynamic'
 
 function getIssuer(): string {
-  return (process.env.OIDC_URI || 'https://apps.oplay.id').replace(/\/+$/, '')
+  const uri = (process.env.OIDC_URI || '').trim()
+  return uri.replace(/\/+$/, '')
 }
 
-function errorRedirect(code: string): NextResponse {
-  const response = NextResponse.redirect(
-    new URL(`/admin/login?error=${code}`, getServerURL()),
-  )
+function errorRedirect(code: string, returnOrigin?: string): NextResponse {
+  const origin = returnOrigin || getServerURL()
+  const response = NextResponse.redirect(new URL(`/login?error=${code}`, origin))
   response.cookies.delete('sso_state')
   response.cookies.delete('sso_verifier')
+  response.cookies.delete('sso_redirect')
   return response
-}
-
-/** Perbandingan state yang tahan timing attack. */
-function statesMatch(a: string, b: string): boolean {
-  const left = Buffer.from(a)
-  const right = Buffer.from(b)
-  if (left.length !== right.length) return false
-  return timingSafeEqual(left, right)
 }
 
 export async function GET(req: Request) {
   const url = new URL(req.url)
   const code = url.searchParams.get('code')
-  const state = url.searchParams.get('state')
+  const rawState = url.searchParams.get('state')
 
-  if (!code || !state) return errorRedirect('NoCode')
+  if (!code || !rawState) return errorRedirect('NoCode')
 
-  const cookieStore = await cookies()
-  const savedState = cookieStore.get('sso_state')?.value
-  const codeVerifier = cookieStore.get('sso_verifier')?.value
-
-  // Validasi state: tanpa ini siapa pun bisa memaksa login dengan code miliknya.
-  if (!savedState || !statesMatch(state, savedState)) return errorRedirect('InvalidState')
-  if (!codeVerifier) return errorRedirect('MissingVerifier')
+  const state = readSSOStartState(rawState)
+  if (!state) return errorRedirect('InvalidState')
+  if (!state.codeVerifier) return errorRedirect('MissingVerifier')
 
   const issuer = getIssuer()
   const baseUrl = getServerURL()
@@ -50,7 +55,7 @@ export async function GET(req: Request) {
   const clientSecret = process.env.OIDC_CLIENT_SECRET || ''
 
   try {
-    // 1. Tukar authorization code memakai PKCE verifier.
+    // 1. Tukar authorization code memakai PKCE verifier dari state terenkripsi.
     const tokenRes = await fetch(`${issuer}/api/oidc/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -60,24 +65,24 @@ export async function GET(req: Request) {
         client_secret: clientSecret,
         redirect_uri: `${baseUrl}/api/sso/callback`,
         code,
-        code_verifier: codeVerifier,
+        code_verifier: state.codeVerifier,
       }),
     })
 
-    if (!tokenRes.ok) return errorRedirect('TokenExchangeFailed')
+    if (!tokenRes.ok) return errorRedirect('TokenExchangeFailed', state.returnOrigin)
     const tokens = await tokenRes.json()
-    if (!tokens.access_token) return errorRedirect('TokenExchangeFailed')
+    if (!tokens.access_token) return errorRedirect('TokenExchangeFailed', state.returnOrigin)
 
     // 2. Ambil identitas dari UserInfo.
     const userInfoRes = await fetch(`${issuer}/api/oidc/userinfo`, {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     })
-    if (!userInfoRes.ok) return errorRedirect('UserInfoFailed')
+    if (!userInfoRes.ok) return errorRedirect('UserInfoFailed', state.returnOrigin)
 
     const userInfo = await userInfoRes.json()
     const email =
       typeof userInfo.email === 'string' ? userInfo.email.trim().toLowerCase() : ''
-    if (!email || !email.includes('@')) return errorRedirect('NoEmail')
+    if (!email || !email.includes('@')) return errorRedirect('NoEmail', state.returnOrigin)
 
     // 3. Cari / buat user. Kunci SSO adalah `ssoManaged`.
     const payload = await getPayload({ config })
@@ -92,33 +97,37 @@ export async function GET(req: Request) {
       | { id: string; ssoManaged?: boolean | null }
       | undefined
 
-    // Akun dengan password lokal TIDAK boleh diadopsi diam-diam: itu akan
-    // memungkinkan siapa pun yang menguasai email IdP mengambil alih akun.
-    if (
-      existing &&
-      !existing.ssoManaged &&
-      process.env.SSO_ADOPT_EXISTING !== 'true'
-    ) {
-      return errorRedirect('SSOAccountExists')
+    // Akun dengan password lokal TIDAK boleh diadopsi diam-diam. Adopsi
+    // eksplisit juga butuh email terverifikasi dari IdP.
+    if (existing && !existing.ssoManaged) {
+      if (process.env.SSO_ADOPT_EXISTING !== 'true') {
+        return errorRedirect('SSOAccountExists', state.returnOrigin)
+      }
+      if (userInfo.email_verified !== true) {
+        return errorRedirect('EmailNotVerified', state.returnOrigin)
+      }
     }
 
-    // Password acak kriptografis diputar TIAP login SSO hanya untuk akun yang
-    // memang dikelola SSO. Akun lokal tidak pernah disentuh.
     const ssoPassword = `${randomBytes(24).toString('base64url')}Ab1!`
 
     if (!existing) {
-      // Akun SSO baru adalah member. Tanpa tenant, access control multi-tenant
-      // membuatnya tidak bisa melihat apa pun. Beri akses ke tenant platform
-      // agar alur login langsung usable; superadmin bisa menambah tenant lain.
-      const defaultTenantSlug = process.env.PLATFORM_TENANT_SLUG || 'oplay'
-      const tenantResult = await payload.find({
-        collection: 'tenants',
-        where: { slug: { equals: defaultTenantSlug } },
-        limit: 1,
-        depth: 0,
-        overrideAccess: true,
-      })
-      const defaultTenantID = tenantResult.docs[0]?.id
+      // User SSO baru diberi akses ke tenant host asal (custom domain /
+      // subdomain). Root platform dipakai hanya sebagai fallback.
+      const returnTenant = await resolveTenantByHost(state.returnHost)
+      const rootTenant = await findPlatformTenantByHost()
+      const defaultTenantSlug = process.env.PLATFORM_TENANT_SLUG
+      let defaultTenantID = returnTenant?.tenant.id || rootTenant?.id
+
+      if (!defaultTenantID && defaultTenantSlug) {
+        const tenantResult = await payload.find({
+          collection: 'tenants',
+          where: { slug: { equals: defaultTenantSlug } },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+        })
+        defaultTenantID = tenantResult.docs[0]?.id
+      }
 
       await payload.create({
         collection: 'users',
@@ -127,10 +136,25 @@ export async function GET(req: Request) {
           password: ssoPassword,
           role: 'member',
           ssoManaged: true,
+          // Least privilege: akun SSO baru tidak otomatis mendapat akses
+          // layanan. Manager tenant yang menaikkan role sesuai kebutuhan.
           ...(defaultTenantID
-            ? { tenants: [{ tenant: defaultTenantID }] }
+            ? {
+                tenants: [
+                  {
+                    tenant: defaultTenantID,
+                    tenantRole: 'member',
+                    webServiceRole: 'none',
+                    webServiceScope: 'tenant',
+                    legalServiceRole: 'none',
+                    legalServiceScope: 'tenant',
+                    catalogServiceRole: 'none',
+                    catalogServiceScope: 'tenant',
+                  },
+                ],
+              }
             : {}),
-        },
+        } as never,
         overrideAccess: true,
       })
     } else {
@@ -148,9 +172,26 @@ export async function GET(req: Request) {
       data: { email, password: ssoPassword },
     })
 
-    if (!loginResult.token) return errorRedirect('SSOFailed')
+    if (!loginResult.token) return errorRedirect('SSOFailed', state.returnOrigin)
 
-    const response = NextResponse.redirect(new URL('/admin', baseUrl))
+    const role = (loginResult.user as { role?: string } | undefined)?.role
+    const destination = getLoginDestination(role, state.redirect)
+    const ticket = createSSOSessionTicket({
+      token: loginResult.token,
+      email,
+      role,
+      destination,
+      returnOrigin: state.returnOrigin,
+      returnHost: state.returnHost,
+      nonce: state.nonce,
+    })
+
+    const exchangeURL = new URL('/api/auth/exchange', state.returnOrigin)
+    exchangeURL.searchParams.set('ticket', ticket)
+    exchangeURL.searchParams.set('state', state.nonce)
+    const response = NextResponse.redirect(exchangeURL)
+
+    // Origin pusat juga mendapat sesi bila admin/add-on dipakai di sana.
     response.cookies.set({
       name: 'payload-token',
       value: loginResult.token,
@@ -159,11 +200,34 @@ export async function GET(req: Request) {
       path: '/',
       sameSite: 'lax',
     })
+    response.cookies.set({
+      name: LOGIN_GATE_COOKIE,
+      value: LOGIN_GATE_VALUE,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      sameSite: 'lax',
+      maxAge: LOGIN_GATE_MAX_AGE,
+    })
+    if (role === 'superadmin') {
+      response.cookies.set({
+        name: ADMIN_GATE_COOKIE,
+        value: ADMIN_GATE_VALUE,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        sameSite: 'lax',
+        maxAge: LOGIN_GATE_MAX_AGE,
+      })
+    } else {
+      response.cookies.delete(ADMIN_GATE_COOKIE)
+    }
     response.cookies.delete('sso_state')
     response.cookies.delete('sso_verifier')
+    response.cookies.delete('sso_redirect')
     return response
   } catch (err) {
     console.error('SSO callback gagal:', err instanceof Error ? err.message : err)
-    return errorRedirect('SSOFailed')
+    return errorRedirect('SSOFailed', state.returnOrigin)
   }
 }

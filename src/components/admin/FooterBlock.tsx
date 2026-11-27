@@ -19,6 +19,7 @@ type FooterBlockData = {
   year?: number;
   companyName?: string;
   tagline?: string;
+  hidePlatformCredit?: boolean;
   navigationColumns?: FooterColumn[];
 };
 
@@ -27,7 +28,7 @@ export default function FooterBlock({ data }: { data: FooterBlockData }) {
 
   const v = data.variant || "footer-standard";
   const currentYear = data.year || new Date().getFullYear();
-  const company = data.companyName || "oplay.id";
+  const company = data.companyName || "";
   const tagline = data.tagline || "Autonomous Legal Tech & AI Ecosystem.";
 
   // Mendeteksi kode bahasa aktif dari URL (misal: /id/..., /en/...)
@@ -345,8 +346,8 @@ export default function FooterBlock({ data }: { data: FooterBlockData }) {
 
             <div className="pt-8 border-t border-(--theme-border)/30 flex flex-col items-center justify-center space-y-3 text-xs font-sub">
               <p className="text-(--theme-muted)/70">
-                © {currentYear} {company}. All rights reserved. Powered by
-                Autonomous Engine.
+                © {currentYear} {company}. All rights reserved.
+                {data.hidePlatformCredit ? "" : " Powered by Autonomous Engine."}
               </p>
             </div>
           </div>

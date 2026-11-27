@@ -1,41 +1,61 @@
-import { test, expect, Page } from '@playwright/test'
-import { login } from '../helpers/login'
-import { seedTestUser, cleanupTestUser, testUser } from '../helpers/seedUser'
+import { test, expect, type Page } from '@playwright/test'
 
-test.describe('Admin Panel', () => {
-  let page: Page
+import { login } from '../helpers/login'
+import {
+  cleanupTestUsers,
+  memberUser,
+  seedTestUser,
+  superadminUser,
+} from '../helpers/seedUser'
+
+const BASE_URL = 'http://localhost:3000'
+
+test.describe('Admin Panel — superadmin only', () => {
+  let superadminPage: Page
+  let memberPage: Page
 
   test.beforeAll(async ({ browser }, testInfo) => {
-    await seedTestUser()
+    testInfo.setTimeout(120_000)
+    await seedTestUser(superadminUser)
+    await seedTestUser(memberUser)
 
-    const context = await browser.newContext()
-    page = await context.newPage()
+    const superadminContext = await browser.newContext()
+    superadminPage = await superadminContext.newPage()
+    await login({ page: superadminPage, user: superadminUser, expectedPath: '/admin' })
 
-    await login({ page, user: testUser })
+    const memberContext = await browser.newContext()
+    memberPage = await memberContext.newPage()
+    await login({ page: memberPage, user: memberUser, expectedPath: '/dashboard' })
   })
 
   test.afterAll(async () => {
-    await cleanupTestUser()
+    await cleanupTestUsers()
   })
 
-  test('can navigate to dashboard', async () => {
-    await page.goto('http://localhost:3000/admin')
-    await expect(page).toHaveURL('http://localhost:3000/admin')
-    const dashboardArtifact = page.locator('span[title="Dashboard"]').first()
-    await expect(dashboardArtifact).toBeVisible()
+  test('superadmin can open the Payload backend', async () => {
+    await superadminPage.goto(`${BASE_URL}/admin`)
+    await expect(superadminPage).toHaveURL(`${BASE_URL}/admin`)
+    await expect(superadminPage.locator('span[title="Dashboard"]').first()).toBeVisible()
   })
 
-  test('can navigate to list view', async () => {
-    await page.goto('http://localhost:3000/admin/collections/users')
-    await expect(page).toHaveURL('http://localhost:3000/admin/collections/users')
-    const listViewArtifact = page.locator('h1', { hasText: 'Users' }).first()
-    await expect(listViewArtifact).toBeVisible()
+  test('superadmin can open collection list and create views', async () => {
+    await superadminPage.goto(`${BASE_URL}/admin/collections/users`)
+    await expect(superadminPage.locator('h1', { hasText: 'Users' }).first()).toBeVisible()
+
+    await superadminPage.goto(`${BASE_URL}/admin/collections/users/create`)
+    await expect(superadminPage.locator('input[name="email"]')).toBeVisible()
   })
 
-  test('can navigate to edit view', async () => {
-    await page.goto('http://localhost:3000/admin/collections/users/create')
-    await expect(page).toHaveURL(/\/admin\/collections\/users\/[a-zA-Z0-9-_]+/)
-    const editViewArtifact = page.locator('input[name="email"]')
-    await expect(editViewArtifact).toBeVisible()
+  test('member cannot open the Payload backend', async () => {
+    for (const path of [
+      '/admin',
+      '/admin/collections/users',
+      '/admin/login',
+      '/admin/manifest.json',
+    ]) {
+      await memberPage.goto(`${BASE_URL}${path}`)
+      await expect(memberPage).toHaveURL(`${BASE_URL}/dashboard`)
+      await expect(memberPage.locator('span[title="Dashboard"]')).toHaveCount(0)
+    }
   })
 })

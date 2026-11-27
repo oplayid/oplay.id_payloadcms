@@ -1,7 +1,6 @@
 # Agents
 
-This project uses the Payload CMS skill at `.agents/skills/payload/`.
-Start with `.agents/skills/payload/SKILL.md` for a quick reference, then see `.agents/skills/payload/reference/` for detailed docs.
+Use Payload CMS skill: `.agents/skills/payload/SKILL.md` (details in `.agents/skills/payload/reference/`).
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -13,80 +12,44 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Project Overview
+## Commands (use pnpm)
+- Node: see `engines` (`^22.23.4 || >=24.22.1`); CI/Docker use Node 22.23.4. Package manager: pnpm (`packageManager` in package.json).
+- Install: `pnpm install`
+- Dev: `pnpm dev` (or `pnpm devsafe` to delete `.next` first)
+- Lint: `pnpm lint` (ESLint; config in `eslint.config.mjs`)
+- Typecheck: `pnpm exec tsc --noEmit` (no `typecheck` script)
+- Build: `pnpm build` (Next build; needs env; `output: standalone`). `NEXT_PUBLIC_SERVER_URL` and `R2_PUBLIC_URL` are build-time inlined (CI/Docker build args) and affect URLs/image remote patterns.
+- Tests: `pnpm test` = `test:int` then `test:e2e`. `pnpm test:int` = Vitest (`tests/int/**/*.int.spec.ts`, jsdom, setup `vitest.setup.ts`). `pnpm test:e2e` = Playwright (chromium, `tests/e2e/`), starts `pnpm dev` via Playwright `webServer` (reuses existing server if up). CI currently runs lint + tsc + build only (no tests).
+- Payload/codegen: `pnpm generate:types`, `pnpm generate:importmap` (after admin import-map-affecting changes run importmap). Other: `pnpm payload ...`, `pnpm migrate:site`, `pnpm migrate:user-roles`, `pnpm promote:superadmin`, `pnpm fix:tenant-indexes`, `pnpm seed:templates`.
 
-### Folder Structure
-- `src/app/`: Next.js App Router (Frontend `(frontend)`, Payload Dashboard `(payload)`).
-- `src/collections/`: Payload CMS collection definitions.
-- `src/components/`: React components, including `CanvasRenderer` and block-specific UI.
-- `src/lib/`: Core application logic (tenant resolution, URL helpers, page orchestration).
-- `src/access/`: Authentication and RBAC logic.
+## Architecture (repo-specific)
+- Stack: Next.js 16 + Payload 3 (`@payloadcms/next/withPayload`), MongoDB. App Router: `src/app/(frontend)` public, `src/app/(dashboard)` the single unified dashboard, `src/app/(legal)` client portal only, `src/app/(payload)` admin. Config: `src/payload.config.ts` (alias `@payload-config`). TS alias `@/*` -> `./src/*`.
+- **`/dashboard` is the only operational dashboard.** It lives in `src/app/(dashboard)/dashboard/` and adapts its navigation and server-side queries to the active tenant's `enabledModules` and the caller's RBAC: platform role (`superadmin|member|client`), per-tenant role (`owner|branch_manager|member` in `users.tenants[].tenantRole`, with `manager` kept as a legacy alias), and per-service grants stored in the same tenant row. `owner` manages the main domain and every branch; `branch_manager` manages exactly one branch/subdomain. Web Builder service role is only `editor`, E-Commerce only `marketing`, and Legal keeps multiple roles selected from the tenant's `legalOrganizationType` (`lawfirm` or `legal-aid`/LBH-OBH; required before Legal main-management roles can be assigned). Lawfirm roles are `managing_partner|senior_associate|associate|paralegal|finance|viewer|internship`; LBH/OBH equivalents are `direktur|pengacara_publik|paralegal|bendahara|viewer|administrasi|internship`. `administrasi` sees all clients/matters but may only assign client/lead lawyer/team; `internship` only reads dockets/court schedules. Every service grant has `*ServiceScope` (`tenant|branch`) and `*ServiceBranch`; owner grants are tenant-wide, branch-manager grants are branch-limited, and multiple grants union without exceeding their boundaries. `superadmin` is root-platform-only, bypasses module/service gates, sees every collection, and is the only role allowed to switch tenant or create/assign `owner`. `unified-collection-meta.ts` is the single source of truth for Web Builder, Legal, and E-Commerce collection metadata. `/workspace`, `/web-dashboard`, and `/catalog-dashboard` are permanent redirects defined in `next.config.ts`; `/admin` remains superadmin-only and internal logins land on `/dashboard` (`client` -> `/portal`).
+- **Web Builder** code is grouped: `src/collections/webBuilder/*`, `src/components/webBuilder/*`, `src/lib/webbuilder/*` (page/routing/site/theme/invitations/redirects/guests helpers, `urls.ts`, `contentCache.ts`, etc.). Tenant resolution/URL rules remain in `src/lib/webbuilder/site.ts`, `src/lib/webbuilder/urls.ts` (see README). Catch-all `src/app/(frontend)/[[...segments]]/page.tsx` resolves in order: **Page** (`Pages`) → **Invitation** (`/undangan/...`) → **Routable content** (`src/lib/webbuilder/routableCollections.ts`) → redirect → 404. Pages win on path collisions.
+- **Legal (Case Management)**: `src/collections/legal/*` (admin group “Legal Management”), `src/access/legal/*`, `src/hooks/legal/*`, `src/endpoints/legal/*`, `src/lib/legal/*`. Legal operations UI is part of the unified `src/app/(dashboard)/dashboard/*`; only the client portal remains under `src/app/(legal)/portal/*`. Shared UI lives in `src/components/ui/*`. Cron endpoint `src/app/api/cron/docket-reminders/route.ts`. Shared auth/service-role helpers live in `src/access/legal/roles.ts` and `src/lib/legal/*`.
+- Multi-tenant plugin covers web builder + legal collections (see `payload.config.ts`). Draft/preview: preview flow uses draft mode + authenticated tenant-member checks in the catch-all; do not expose drafts without access.
+- MCP is configured once in `src/plugins/mcp.ts` and mounted in `payload.config.ts`. The `/api/mcp` HTTP endpoint uses Payload API keys (`payload-mcp-api-keys`) owned by internal users; all 24 project collections are registered for find/update, 22 also for create (upload collections `media` and `legal-documents` are find/update only; delete is intentionally disabled), auth secrets in `users` responses are redacted, and built-in tools still run with `overrideAccess: false` so Payload access control and tenant scope apply. Optional env: `MCP_DISABLED=true`, `MCP_VERBOSE_LOGS=true`.
+- Env gotchas: `SERVER_URL` is runtime root platform origin (must be platform root, not a tenant host) and overrides public URL for server-side canonical/SSO/serverURL behavior. `NEXT_PUBLIC_SERVER_URL` must match in practice and is build-time inlined. `R2_PUBLIC_URL` is build-time for Next image `remotePatterns` (wrong value can break images). See `.env.example`, `.env.coolify.example`, `README.md`.
 
-### Collections
-- `Pages`: Defines page content, blocks, and SEO metadata.
-- `Tenants`: Configures multi-tenant settings, domains, and themes.
-- `Users`: Application user management.
-- `Media`: Asset and image management.
-- `Themes`: Visual theme presets.
-- `Templates`: Starter site content (pages, navbar, footer, theme) that superadmin can copy into a tenant.
-- `Redirects`: Old path -> new path, created automatically on page rename. Resolved in `src/lib/redirects.ts`.
-- `Posts`: Articles with rich-text body, served at `/artikel/<slug>` (aliases `blog`, `news` redirect to canonical). Registered in `src/lib/routableCollections.ts` so detail routing, sitemap, and rename redirects are automatic.
-- `Events`: Invitation events (`admin.group: 'Undangan'`). Holds date/venue/rundown/gifts/gallery and points to a `Pages` document used as the invitation design.
-- `Guests`: Invited guests, one personal URL each. Private data (no public read), created under an event.
+## Generated / ignore notes
+- Do not hand-edit generated: `src/payload-types.ts`, `src/app/(payload)/admin/importMap.js` (also ignored by ESLint). Regenerate via `pnpm generate:types` / `pnpm generate:importmap`.
+- After changing admin custom components that affect the import map, run `pnpm generate:importmap`.
 
-### Logic Flow
-1. **Request**: User visits a URL.
-2. **Resolution (`src/lib/site.ts`, `src/lib/urls.ts`)**: System resolves the `tenant` and `locale` context from the host/path.
-3. **Fetching (`src/lib/pageBuilder.ts`)**: System fetches the corresponding `Page` document from the database using the tenant context.
-4. **Rendering (`src/components/CanvasRenderer.tsx`)**: Data (canvasBlocks) is passed to `CanvasRenderer`, which iterates and renders the appropriate components from the registry.
+## Gotchas worth keeping in mind
+- Relationship `filterOptions` can run in contexts where you might expect `overrideAccess` to skip it; when a filter must not block anonymous/public Local API usage, allow when `req.user` is absent (see existing code patterns like those noted around invitations/guests).
 
-### Routable Content (artikel dan koleksi lain)
-Collections that need their own public URL are registered in `src/lib/routableCollections.ts`. The catch-all route serves `/<prefix>/<slug>` **only after** page lookup fails, so pages always win on path collisions. Adding a new collection (projects, events, ...) requires:
-1. Create the collection (`src/collections/`), add slug/publishedAt hooks and redirect sync like `Posts`.
-2. Register it in `ROUTABLE_COLLECTIONS` (`prefixes`, `slugField`, `titleField`, `cacheTag`, `defaultSort`).
-3. Register the collection in `src/payload.config.ts` (collections + `seoPlugin` + `multiTenantPlugin`).
-4. Add a detail renderer in `src/components/content/RoutableDetail.tsx` and a listing block (registry + `customFieldMap`).
-5. Run `pnpm generate:types`.
+## 3-Core Modular Architecture & Zoning Rules
 
-### Undangan (personal guest invitations)
+This platform unifies **3 Core Modules** sharing a single MongoDB database, Pocket ID OIDC authentication, and R2/S3 storage:
+1. **Core 1 — Visual Web Builder (`src/app/(frontend)`, `src/collections/webBuilder/*`, `src/components/webBuilder/*`):** Public presentation engine rendered via `[[...segments]]/page.tsx` and `CanvasRenderer`.
+2. **Core 2 — Legal Case Management (`src/app/(dashboard)/dashboard`, `src/collections/legal/*`):** Operational dashboard inside the unified workspace; client portal stays at `src/app/(legal)/portal/*`.
+3. **Core 3 — E-Commerce / Product Catalog (`src/app/(dashboard)/dashboard`, `src/collections/ecommerce/*`):** Lightweight UMKM catalog, categories, and inquiry/WhatsApp checkout inside the same dashboard.
 
-Guests get a personal URL: `/undangan/<linkSlug>` where `linkSlug` is `<nama-tamu>-<kode>` (e.g. `budi-santoso-ms8xqd`). Both `linkSlug` and `invitationCode` are generated once on create (`src/lib/invitationLink.ts`) and never change, even when the guest name is edited, so links already sent via WhatsApp keep working. `invitationCode` (6 chars, no ambiguous letters) is also accepted as a URL alias: `/undangan/ms8xqd` 308-redirects to the canonical `linkSlug`, and is intended for QR/check-in.
+### Shared Layer (`src/collections/shared/*`)
+- Acts as the Single Source of Truth across all 3 Cores: `Tenants` (root entity + `workspaceCategory`, `enabledModules`, `legalOrganizationType`, `hasMultipleBranches`), `Branches` (auto-creates default `"Kantor Pusat"` HQ branch on tenant creation), `Users` (Pocket ID OIDC + 2-level RBAC), `Members` (staff/advocate directory synced to public website blocks & legal matter assignments), `Media`, and `Redirects`.
 
-Resolution order in `src/app/(frontend)/[[...segments]]/page.tsx`: page → invitation → routable content → redirect → 404. An invitation is served only when `Events._status` is `published` and the guest is not `disabled`; otherwise 404. Invitations are always `noindex, nofollow` and never appear in `sitemap.xml`.
-
-Design comes from a `Pages` document referenced by `Events.invitationPage`, rendered per guest with `CanvasRenderer` and an `invitation` context (`src/lib/invitationContext.ts`). Available blocks (`src/collections/blocks/`, registered in `componentRegistry.ts` + `customFieldMap`):
-- `InvitationCover`: guest name/salutation/pax/personal note, event title, date, optional countdown, "Buka Undangan". Variants: photo, gradient, split.
-- `EventHero`: opening hero for the detail page (`hero-arch`, full, split), the only block that renders its own "back to cover" button.
-- `Countdown`: live countdown to the event date.
-- `InvitationGallery`: grid/masonry/carousel gallery with accessible lightbox (keyboard + Escape).
-- `EventDetails`: date/time/timezone, venue + Maps button, dress code, host contact, rundown.
-- `RsvpForm`: attendance + seat count + message, deadline aware.
-- `GiftInfo`: bank accounts from the event, copy button, gift address.
-
-**Cover gate → detail**: the page is one URL with two stages (`InvitationExperience`, client). If the **first** block is `InvitationCover`, it becomes the full-screen gate and the remaining blocks are the detail page; opening it pushes `#acara`, Escape/browser back/native back button return to the cover, and the body scroll locks while the cover is shown. If the first block is anything else, every block is rendered as a normal page with no gate. Only the guest identity (name, salutation, pax, personal note, RSVP status) differs between guests — the design is shared.
-
-All invitation blocks must stay theme-aware (use `--theme-*` tokens, never hardcoded colors) and read event/gallery data from the `invitation` context, not from props snapshots. `Events.gallery` feeds `InvitationGallery` (`{ image, caption }`).
-
-If `invitationPage` is empty, `src/components/content/InvitationDetail.tsx` renders the fallback layout (cover + hero + details + RSVP + gifts built in code).
-
-The event "Pelantikan Direktur" in the `umkm` tenant is intentionally kept as a live example: its `Pages` document contains the full block set above, so admins have a reference to copy. Keep it published (`queryInvitationPage` uses `findByID` without `draft`).
-
-Guest data is fetched with `overrideAccess` in `src/lib/invitations.ts` so public invitation URLs work while the collection itself has no public read. Access to the collections is authenticated and tenant-scoped (`tenantContentScope`), because guest records contain PII.
-
-APIs:
-- `POST /api/invitations/rsvp`: validates key, event status, `allowRsvp`, deadline (`isRsvpOpen`, event timezone), and clamps seats to the guest `pax`. Rate limited.
-- `POST /api/invitations/view`: increments `viewCount`/`lastViewedAt` once per browser session. Never returns guest data.
-
-When touching relationship fields used by these collections, remember `filterOptions` runs even with `overrideAccess: true`. Returning `false` for anonymous requests makes Local API / public-endpoint updates fail validation ("invalid selections"), so the filters only constrain authenticated users and return `true` when `req.user` is absent.
-
-Admin share panel: `src/components/admin/InvitationShareField.tsx` (UI field `invitationShare`) builds the absolute URL from the tenant host and offers copy + WhatsApp. Link/URL helpers live in `src/lib/invitationShare.ts` (also used by the import result CSV).
-
-### Impor tamu (spreadsheet)
-
-Guests are usually prepared in Excel/Google Sheets, so the admin has a dedicated wizard at `/admin/collections/guests/import` (`src/components/admin/GuestImportView.tsx`, linked from the list banner + "..." menu). Flow: choose event → upload CSV/TSV or paste a table → preview/duplicate check → import → summary + downloadable CSV with each guest's invitation link.
-
-- `src/lib/guestImport.ts` is shared by browser and server: delimiter detection (`,` `;` tab), BOM/quoted fields/CRLF, ID+EN header aliases, WhatsApp normalization to `62…`, pax/email validation, dedupe keys, CSV template and export (formula-injection safe). Column set: nama, sapaan, kategori, whatsapp, email, kursi, pesan.
-- `src/endpoints/guestsImport.ts` serves `POST /api/guests/import` (authenticated, tenant taken from the **event**, never from the file). Batches of 50 rows are written (`GUEST_IMPORT_IMPORT_BATCH`), 200 rows for dry-run (`GUEST_IMPORT_PREVIEW_BATCH`), max 5.000 rows / 2 MB per file, 30 write batches per user per minute.
-- Dedupe: by normalized WhatsApp when the row has a number, otherwise by normalized name; duplicates inside the file are imported once (first row wins). Mode is chosen at import time: `skip` (default) or `update`. Update only touches name/salutation/category/phone/email/pax/personalNote — `linkSlug`, `invitationCode`, RSVP fields, `checkedInAt`, `sentAt`, `viewCount`, and `disabled` are preserved.
-- `linkSlug`/`invitationCode` for a batch are pre-generated in `assignInvitationCodes` and accepted by the `Guests.beforeValidate` hook only when `context.fromGuestImport` is set; `afterChange` skips per-document cache invalidation during import (the endpoint invalidates `CACHE_TAGS.invitations` once per batch).
-- After adding/changing admin components here, run `pnpm generate:importmap`.
+### Two-Zone Boundary & Cross-Core Bridges
+- **Strict Zone (`src/components/webBuilder/**`, `src/app/(frontend)/**`):** MUST preserve existing `UniversalPage` resolution order (`Pages` → `Invitation` → `Routable content` → redirect → 404), `CanvasRenderer`, `componentRegistry*.ts`, and theme/font token conventions.
+- **Flexible Zone (`src/collections/legal/**`, `src/collections/ecommerce/**`, `src/app/(dashboard)/**`, `src/app/(legal)/portal/**`):** Exempt from `CanvasRenderer` and public theme token rules; follow standard Payload CMS v3 + Tailwind v4 patterns. Dashboard metadata is consolidated in `src/lib/dashboard/*` and exposed through `src/app/(dashboard)/dashboard/unified-collection-meta.ts`.
+- **No Cross-Backend Imports:** `collections/legal/` and `collections/ecommerce/` must NEVER import from each other or from `collections/webBuilder/`. Only import from `collections/shared/`, `access/`, `hooks/`, and `lib/`.
+- **Real-Time Public Bridge Blocks (`src/components/webBuilder/blocks/`):** Public website sections consuming Legal stats, counseling schedules (`Dockets`), advocate profiles (`Members`), branch networks (`Branches`), or UMKM catalogs (`Products`) must be server-side blocks registered in `componentRegistry.ts`, `componentRegistryClient.ts`, and `componentRegistryMeta.ts`. Always query aggregated counts or explicitly public-flagged records (`isPublic: true` / `showOnWebsite: true`), allow anonymous public Local API reads in `filterOptions` when `req.user` is absent, and invalidate the relevant cache tags with `invalidateContent()` in `afterChange` hooks.

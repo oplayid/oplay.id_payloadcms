@@ -1,0 +1,193 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { mediaUrl } from '@/lib/webbuilder/mediaUrl'
+
+export type CatalogProduct = {
+  id: string
+  name: string
+  price?: number | null
+  discountPrice?: number | null
+  stockStatus?: string
+  whatsappNumber?: string | null
+  images?: unknown
+}
+
+type Props = {
+  data?: {
+    title?: string
+    subtitle?: string
+    limit?: number
+    category?: string
+    onlyFeatured?: boolean
+  }
+  siteContext?: { tenantID?: string; locale?: string }
+  /** Data dari fetch server (SSR). Saat kosong, view mengambil via REST untuk Live Preview. */
+  products?: CatalogProduct[]
+}
+
+type ProductDoc = {
+  id?: unknown
+  name?: unknown
+  price?: unknown
+  discountPrice?: unknown
+  stockStatus?: unknown
+  whatsappNumber?: unknown
+  images?: unknown
+}
+
+function waLink(numberRaw: string | null | undefined, productName: string): string {
+  const digits = (numberRaw || '').replace(/\D/g, '')
+  if (!digits) return '#'
+  const text = encodeURIComponent(`Halo, saya tertarik dengan produk: ${productName}`)
+  return `https://wa.me/${digits}?text=${text}`
+}
+
+const formatIDR = (n: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(n)
+
+/**
+ * Versi klien dari CatalogGridBlock — tanpa getPayload/@payload-config.
+ * Dipakai oleh registry Live Preview agar paket Payload tidak masuk client bundle.
+ */
+export default function CatalogGridBlockView({ data, siteContext, products: serverProducts }: Props) {
+  const title = data?.title || 'Katalog Produk'
+  const subtitle = data?.subtitle || 'Pilih produk dan hubungi kami via WhatsApp'
+  const limit = typeof data?.limit === 'number' && data.limit > 0 ? Math.min(data.limit, 48) : 12
+
+  const [fetchedProducts, setFetchedProducts] = useState<CatalogProduct[]>([])
+  const products = serverProducts ?? fetchedProducts
+  const key = useMemo(
+    () =>
+      JSON.stringify({
+        tenant: siteContext?.tenantID,
+        limit,
+        category: data?.category || null,
+        onlyFeatured: Boolean(data?.onlyFeatured),
+      }),
+    [data?.category, data?.onlyFeatured, limit, siteContext?.tenantID],
+  )
+
+  useEffect(() => {
+    if (Array.isArray(serverProducts)) return
+    if (!siteContext?.tenantID || typeof window === 'undefined') return
+
+    const params = new URLSearchParams({
+      depth: '1',
+      limit: String(limit),
+      sort: '-updatedAt',
+      'where[tenant][equals]': siteContext.tenantID,
+    })
+    if (data?.onlyFeatured) params.set('where[isFeatured][equals]', 'true')
+    if (data?.category) params.set('where[categories][contains]', data.category)
+
+    let active = true
+    const controller = new AbortController()
+
+    fetch(`/api/products?${params.toString()}`, {
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json || !Array.isArray(json.docs)) return
+        setFetchedProducts(
+          (json.docs as ProductDoc[]).map((d) => ({
+            id: String(d.id || ''),
+            name: String(d.name || ''),
+            price: typeof d.price === 'number' ? d.price : null,
+            discountPrice: typeof d.discountPrice === 'number' ? d.discountPrice : null,
+            stockStatus: typeof d.stockStatus === 'string' ? d.stockStatus : 'in-stock',
+            whatsappNumber: typeof d.whatsappNumber === 'string' ? d.whatsappNumber : null,
+            images: d.images,
+          })),
+        )
+      })
+      .catch(() => {
+        // Biarkan katalog kosong bila fetch gagal.
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [key, limit, serverProducts, siteContext?.tenantID, data?.category, data?.onlyFeatured])
+
+  return (
+    <section className="py-12 px-4 max-w-6xl mx-auto">
+      <div className="text-center mb-8">
+        <h2 className="text-3xl font-semibold">{title}</h2>
+        <p className="text-muted-foreground mt-2">{subtitle}</p>
+      </div>
+      {products.length === 0 ? (
+        <p className="text-center text-muted-foreground">Belum ada produk.</p>
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {products.map((p) => {
+            const imgArr = Array.isArray(p.images) ? p.images : []
+            const firstImg = imgArr[0] as unknown
+            const imgUrl =
+              typeof firstImg === 'string'
+                ? firstImg
+                : firstImg && typeof firstImg === 'object'
+                  ? mediaUrl(firstImg as never)
+                  : ''
+            const price = p.price ?? 0
+            const hasDiscount =
+              typeof p.discountPrice === 'number' && p.discountPrice > 0 && p.discountPrice < price
+            const wa = waLink(p.whatsappNumber, p.name)
+            return (
+              <div key={p.id} className="rounded-lg border overflow-hidden flex flex-col">
+                {imgUrl ? (
+                  <div className="aspect-[4/3] bg-muted">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={imgUrl} alt={p.name} className="w-full h-full object-cover" />
+                  </div>
+                ) : null}
+                <div className="p-4 flex-1 flex flex-col gap-2">
+                  <h3 className="font-medium text-lg">{p.name}</h3>
+                  <div className="text-sm">
+                    {hasDiscount ? (
+                      <>
+                        <span className="line-through text-muted-foreground mr-2">
+                          {formatIDR(price)}
+                        </span>
+                        <span className="font-semibold text-primary">
+                          {formatIDR(p.discountPrice as number)}
+                        </span>
+                      </>
+                    ) : price > 0 ? (
+                      <span className="font-semibold">{formatIDR(price)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">Harga hubungi kami</span>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    Status:{' '}
+                    {p.stockStatus === 'out-of-stock'
+                      ? 'Habis'
+                      : p.stockStatus === 'pre-order'
+                        ? 'Pre-order'
+                        : 'Tersedia'}
+                  </div>
+                  <a
+                    href={wa}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-auto inline-flex justify-center rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
+                  >
+                    Pesan via WhatsApp
+                  </a>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}

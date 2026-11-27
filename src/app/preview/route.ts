@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
 import { userHasTenantAccess } from '@/access'
-import { getPlatformHost, getServerURL, isLocale } from '@/lib/urls'
+import { getPlatformHost, getServerURL, isLocale } from '@/lib/webbuilder/urls'
 import type { User } from '@/payload-types'
 
 function safeRedirectPath(value: string | null): string | null {
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const locale = isLocale(localeParam) ? localeParam : undefined
 
   if (!user) {
-    const loginURL = new URL('/admin/login', getServerURL())
+    const loginURL = new URL('/login', getServerURL())
     loginURL.searchParams.set('redirect', `${url.pathname}${url.search}`)
     return NextResponse.redirect(loginURL)
   }

@@ -4,40 +4,41 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import type { Page, Tenant } from '@/payload-types'
 import {
-  isPlatformHost,
   localizePath,
-  normalizeHost,
   getOriginFromHost,
-} from '@/lib/urls'
-import { extractPagePath } from '@/lib/pagePaths'
-import { ROUTABLE_COLLECTIONS } from '@/lib/routableCollections'
-import { findPlatformTenant, findTenantByHost, getTenantBasePath } from '@/lib/site'
+  getProtocolForHost,
+} from '@/lib/webbuilder/urls'
+import { extractPagePath } from '@/lib/webbuilder/pagePaths'
+import { ROUTABLE_COLLECTIONS } from '@/lib/webbuilder/routableCollections'
+import { getTenantBasePath, getTenantPrimaryHost } from '@/lib/webbuilder/site'
+import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
 
 type SiteForSitemap = {
-  tenant: Tenant & { slug?: string | null; type?: string | null }
+  tenant: Tenant
   basePath: string
+  origin: string
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const headersList = await headers()
-  const host = normalizeHost(headersList.get('host'))
-  if (!host) return []
+  const hostHeader = headersList.get('host')
+  const resolved = await resolveTenantByHost(hostHeader)
+  if (!resolved) return []
 
-  const origin = getOriginFromHost(headersList.get('host'))
+  const requestOrigin = getOriginFromHost(hostHeader)
   const sites: SiteForSitemap[] = []
 
-  if (isPlatformHost(host)) {
-    const platform = await findPlatformTenant()
-    if (platform) sites.push({ tenant: platform, basePath: '' })
+  if (resolved.match === 'root-platform') {
+    sites.push({ tenant: resolved.tenant, basePath: '', origin: requestOrigin })
 
     const payload = await getPayload({ config })
     const tenants = await payload.find({
       collection: 'tenants',
       where: {
         and: [
+          { isRootPlatform: { not_equals: true } },
           { type: { not_equals: 'platform' } },
           { status: { not_equals: 'suspended' } },
-          { exposeSubpath: { not_equals: false } },
         ],
       },
       limit: 500,
@@ -45,15 +46,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       overrideAccess: true,
     })
 
-    for (const tenant of tenants.docs as Array<Tenant & { slug?: string | null }>) {
-      sites.push({ tenant, basePath: getTenantBasePath(tenant) })
+    // Di root platform, tenant lain tetap dipublikasikan lewat subpath agar
+    // direktori lama tidak hilang. Custom domain masing-masing dilayani oleh
+    // sitemap di host tersebut.
+    for (const tenant of tenants.docs) {
+      sites.push({
+        tenant,
+        basePath: getTenantBasePath(tenant),
+        origin: requestOrigin,
+      })
     }
   } else {
-    const tenant = await findTenantByHost(host)
-    if (tenant) sites.push({ tenant, basePath: '' })
+    const host = getTenantPrimaryHost(resolved.tenant) || resolved.host
+    sites.push({
+      tenant: resolved.tenant,
+      basePath: '',
+      origin: `${getProtocolForHost(host)}://${host}`,
+    })
   }
-
-  if (sites.length === 0) return []
 
   const payload = await getPayload({ config })
   const entries: MetadataRoute.Sitemap = []
@@ -81,8 +91,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if ((page as Page & { seo?: { noIndex?: boolean | null } | null }).seo?.noIndex) continue
 
       const pagePath = extractPagePath(page)
-      const idURL = `${origin}${localizePath(pagePath, site.basePath, 'id')}`.replace(/\/$/, '')
-      const enURL = `${origin}${localizePath(pagePath, site.basePath, 'en')}`.replace(/\/$/, '')
+      const idURL = `${site.origin}${localizePath(pagePath, site.basePath, 'id')}`.replace(/\/$/, '')
+      const enURL = `${site.origin}${localizePath(pagePath, site.basePath, 'en')}`.replace(/\/$/, '')
 
       entries.push({
         url: idURL,
@@ -124,11 +134,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
         const contentPath = `/${prefix}/${slug}`
         const updatedAt = doc.updatedAt ? new Date(doc.updatedAt as string) : new Date()
-        const idURL = `${origin}${localizePath(contentPath, site.basePath, 'id')}`.replace(
+        const idURL = `${site.origin}${localizePath(contentPath, site.basePath, 'id')}`.replace(
           /\/$/,
           '',
         )
-        const enURL = `${origin}${localizePath(contentPath, site.basePath, 'en')}`.replace(
+        const enURL = `${site.origin}${localizePath(contentPath, site.basePath, 'en')}`.replace(
           /\/$/,
           '',
         )

@@ -6,17 +6,21 @@ import { notFound, permanentRedirect, redirect } from 'next/navigation'
 import type { Metadata } from 'next'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import CanvasRenderer from '@/components/CanvasRenderer'
-import { getComponentRegistryMap } from '@/components/componentRegistry'
-import SiteShell from '@/components/SiteShell'
-import RoutableDetail from '@/components/content/RoutableDetail'
-import InvitationDetail from '@/components/content/InvitationDetail'
-import PageLivePreview from '@/components/content/PageLivePreview'
-import { getPageForRequest, type PageLayoutData } from '@/lib/pageBuilder'
-import { getRoutableForRequest, type RoutableContentData } from '@/lib/routableContent'
-import { getInvitationForRequest, type InvitationContentData } from '@/lib/invitations'
-import { getRedirectURL } from '@/lib/redirects'
-import { getServerURL, localizePath } from '@/lib/urls'
+import CanvasRenderer from '@/components/webBuilder/CanvasRenderer'
+import { getComponentRegistryMap } from '@/components/webBuilder/componentRegistry'
+import SiteShell from '@/components/webBuilder/SiteShell'
+import RoutableDetail from '@/components/webBuilder/content/RoutableDetail'
+import InvitationDetail from '@/components/webBuilder/content/InvitationDetail'
+import PageLivePreview from '@/components/webBuilder/content/PageLivePreview'
+import { getPageForRequest, type PageLayoutData } from '@/lib/webbuilder/pageBuilder'
+import { getRoutableForRequest, type RoutableContentData } from '@/lib/webbuilder/routableContent'
+import { getInvitationForRequest, type InvitationContentData } from '@/lib/webbuilder/invitations'
+import { getRedirectURL } from '@/lib/webbuilder/redirects'
+import { getServerURL, localizePath } from '@/lib/webbuilder/urls'
+import {
+  brandingIcons,
+  getRequestBranding,
+} from '@/lib/webbuilder/tenantBranding'
 import { userHasTenantAccess } from '@/access'
 import type { User } from '@/payload-types'
 
@@ -98,14 +102,17 @@ function metaFromResolved(resolved: ResolvedRequest) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { segments = [] } = await params
-  const { host, isPreview, user } = await getRequestState()
+  const [{ host, isPreview, user }, { branding }] = await Promise.all([
+    getRequestState(),
+    getRequestBranding(),
+  ])
   const resolved = await resolveRequest(host, segments, isPreview)
 
   const info = canViewData(resolved, user) ? metaFromResolved(resolved) : null
 
   if (!info) {
     return {
-      title: 'Halaman tidak ditemukan — OPLAY.ID',
+      title: 'Halaman tidak ditemukan',
       robots: { index: false, follow: false },
     }
   }
@@ -119,16 +126,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         : undefined
 
   const tenantSEO = (info.tenant as { seo?: { noIndex?: boolean | null } | null }).seo
-  // Undangan selalu noindex: berisi nama tamu dan URL pribadi.
   const noIndex =
     resolved?.kind === 'invitation' || isPreview || Boolean(tenantSEO?.noIndex)
 
   return {
     metadataBase: new URL(getServerURL()),
-    title: seo.title || info.title || 'OPLAY.ID',
+    title: seo.title || info.title || undefined,
     description: seo.description || undefined,
     keywords: seo.keywords || undefined,
-    icons: { icon: info.favicon },
+    applicationName: branding.brandName,
+    icons: info.favicon ? { icon: info.favicon } : brandingIcons(branding),
     robots: noIndex
       ? { index: false, follow: false }
       : { index: true, follow: true },
@@ -137,7 +144,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       languages: info.alternateURLs,
     },
     openGraph: {
-      title: seo.title || info.title || 'OPLAY.ID',
+      title: seo.title || info.title || undefined,
       description: seo.description || undefined,
       type: 'website',
       url: info.canonicalURL,
@@ -145,7 +152,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     twitter: {
       card: 'summary_large_image',
-      title: seo.title || info.title || 'OPLAY.ID',
+      title: seo.title || info.title || undefined,
       description: seo.description || undefined,
       images: ogImage ? [ogImage] : undefined,
     },

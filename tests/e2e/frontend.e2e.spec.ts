@@ -1,20 +1,11 @@
-import { test, expect, Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 test.describe('Frontend', () => {
-  let page: Page
-
-  test.beforeAll(async ({ browser }, testInfo) => {
-    const context = await browser.newContext()
-    page = await context.newPage()
-  })
-
-  test('can go on homepage', async ({ page }) => {
+  test('renders the localized not-found page when no root page is published', async ({ page }) => {
     await page.goto('http://localhost:3000')
 
-    await expect(page).toHaveTitle(/Payload Blank Template/)
-
-    const heading = page.locator('h1').first()
-
-    await expect(heading).toHaveText('Welcome to your new project.')
+    await expect(page).toHaveTitle(/Halaman tidak ditemukan/)
+    await expect(page.locator('h1').first()).toHaveText('Halaman tidak ditemukan')
+    await expect(page.getByRole('link', { name: 'Kembali ke beranda' })).toBeVisible()
   })
 })

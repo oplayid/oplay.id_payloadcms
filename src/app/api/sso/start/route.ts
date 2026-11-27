@@ -1,34 +1,62 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { getServerURL } from '@/lib/urls'
+
+import { safeRedirectPath } from '@/lib/authFlow'
+import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
+import { getServerURL } from '@/lib/webbuilder/urls'
+import {
+  createSSOStartState,
+  getRequestOrigin,
+} from '@/lib/ssoTicket'
 
 /**
- * Memulai alur SSO (OIDC/PocketID).
+ * Memulai alur SSO (OIDC).
  *
- * `state` melindungi dari login-CSRF, `code_verifier` (PKCE S256) melindungi
- * authorization code yang bocor. Keduanya disimpan di cookie httpOnly selama
- * 10 menit dan diverifikasi oleh /api/sso/callback.
+ * redirect_uri selalu memakai origin pusat (`SERVER_URL`) agar Pocket ID hanya
+ * perlu mendaftarkan satu callback. Host asal pengguna disimpan di `state`
+ * terenkripsi, lalu callback membuat tiket sekali pakai yang ditukar di
+ * `/api/auth/exchange` pada host asal tersebut.
+ *
+ * PKCE S256 tetap dipakai; verifier ikut dienkripsi di `state` supaya tidak
+ * bergantung pada cookie lintas domain.
  */
 export const dynamic = 'force-dynamic'
 
 const SSO_COOKIE_MAX_AGE = 10 * 60
 
 function getIssuer(): string {
-  return (process.env.OIDC_URI || 'https://apps.oplay.id').replace(/\/+$/, '')
+  const uri = (process.env.OIDC_URI || '').trim()
+  return uri.replace(/\/+$/, '')
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const url = new URL(req.url)
+  const redirectTo = safeRedirectPath(url.searchParams.get('redirect'))
   const clientId = process.env.NEXT_PUBLIC_OIDC_CLIENT_ID || process.env.OIDC_CLIENT_ID || ''
   const clientSecret = process.env.OIDC_CLIENT_SECRET || ''
   const baseUrl = getServerURL()
+  const { origin: requestOrigin, host: requestHost } = getRequestOrigin(req.headers.get('host'))
+  const tenant = await resolveTenantByHost(req.headers.get('host'))
 
+  // Host asal yang dikenal mendapat halaman login dengan branding tenant
+  // sendiri. Host yang tidak dikenal tetap dikembalikan ke origin platform.
+  const failureOrigin = tenant ? requestOrigin : baseUrl
+
+  if (!tenant) {
+    return NextResponse.redirect(new URL('/login?error=InvalidReturnHost', failureOrigin))
+  }
   if (!clientId || !clientSecret) {
-    return NextResponse.redirect(new URL('/admin/login?error=SSONotConfigured', baseUrl))
+    return NextResponse.redirect(new URL('/login?error=SSONotConfigured', failureOrigin))
   }
 
-  const state = randomBytes(32).toString('base64url')
   const codeVerifier = randomBytes(32).toString('base64url')
   const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+  const { state, nonce } = createSSOStartState({
+    returnOrigin: requestOrigin,
+    returnHost: requestHost,
+    codeVerifier,
+    redirect: redirectTo,
+  })
 
   const authorizeURL = new URL('/authorize', getIssuer())
   authorizeURL.search = new URLSearchParams({
@@ -42,15 +70,14 @@ export async function GET() {
   }).toString()
 
   const response = NextResponse.redirect(authorizeURL)
-  const cookieOptions = {
+  response.cookies.set({
+    name: 'sso_return_nonce',
+    value: nonce,
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
+    sameSite: 'lax',
     path: '/',
     maxAge: SSO_COOKIE_MAX_AGE,
-  }
-
-  response.cookies.set('sso_state', state, cookieOptions)
-  response.cookies.set('sso_verifier', codeVerifier, cookieOptions)
+  })
   return response
 }

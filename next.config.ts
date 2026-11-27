@@ -6,27 +6,22 @@ import { fileURLToPath } from 'url'
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
 
-/**
- * Host R2 publik dibaca saat build. Bila R2_PUBLIC_URL produksi berbeda dari
- * default, berikan nilai yang sama sebagai build-arg (lihat Dockerfile dan
- * .github/workflows/docker.yml). Tanpa ini, next/image menolak hostname R2
- * tersebut dan halaman dengan HeroBanner bisa error 500.
- */
-function r2PublicHostname(): string {
-  const raw = process.env.R2_PUBLIC_URL || 'https://storage.assets.oplay.id'
+function r2PublicHostname(): string | null {
+  const raw = (process.env.R2_PUBLIC_URL || '').trim()
+  if (!raw) return null
   try {
-    return new URL(raw).hostname || 'storage.assets.oplay.id'
+    return new URL(raw).hostname || null
   } catch {
-    return 'storage.assets.oplay.id'
+    return null
   }
 }
 
+const r2Host = r2PublicHostname()
+
 const nextConfig: NextConfig = {
   experimental: {
-    // Menandai upgrade keamanan Next.js yang sudah diterapkan (16.4.1 → 16.4.6).
     agentUpgrade: 'security',
   },
-  // Dibutuhkan oleh Dockerfile (Coolify) yang memakai .next/standalone.
   output: 'standalone',
   allowedDevOrigins: ['umkm.oplay.id'],
   images: {
@@ -35,14 +30,25 @@ const nextConfig: NextConfig = {
         pathname: '/api/media/file/**',
       },
     ],
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: r2PublicHostname(),
-        port: '',
-        pathname: '/**',
-      },
-    ],
+    remotePatterns: r2Host
+      ? [
+          {
+            protocol: 'https',
+            hostname: r2Host,
+            port: '',
+            pathname: '/**',
+          },
+        ]
+      : [],
+  },
+  // Semua dashboard operasional kini tinggal di /dashboard. Tautan lama
+  // dipertahankan sebagai redirect permanen agar bookmark tidak rusak.
+  async redirects() {
+    const legacy = ['/workspace', '/web-dashboard', '/catalog-dashboard']
+    return legacy.flatMap((source) => [
+      { source, destination: '/dashboard', permanent: true },
+      { source: `${source}/:path*`, destination: '/dashboard/:path*', permanent: true },
+    ])
   },
   // Header dasar. HSTS/TLS ditangani reverse proxy Coolify. CSP sengaja tidak
   // dipaksa di sini karena halaman mendukung blok AdvancedHTML dan iframe peta.

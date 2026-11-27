@@ -1,10 +1,14 @@
 /**
- * Memperbaiki index MongoDB pada koleksi `tenants`.
+ * Membersihkan index MongoDB legacy pada koleksi `tenants`.
  *
- * Masalah: field `domain` (legacy) memiliki unique index yang tidak sparse.
- * MongoDB menganggap field kosong sebagai null, sehingga hanya SATU dokumen
- * yang boleh tidak punya `domain`. Akibatnya tenant kedua selalu gagal dibuat
- * dengan error `E11000 duplicate key error ... index: domain_1`.
+ * Field `domain` sudah tidak dipakai. Index unik lamanya bisa menghalangi
+ * pembuatan tenant baru karena MongoDB menganggap field yang kosong sebagai
+ * `null`. Skrip ini menghapus index tersebut bila masih ada; tidak membuat
+ * index `domain` baru.
+ *
+ * Index unik lama pada `customDomains.domain` juga dihapus: keunikan domain
+ * divalidasi hook `beforeValidate`, sementara index unik menolak tenant yang
+ * tidak punya custom domain. Index non-unik tetap dibuat untuk query resolver.
  *
  * Jalankan sekali:
  *   pnpm fix:tenant-indexes
@@ -13,9 +17,11 @@
  */
 import { getPayload } from 'payload'
 import config from '../payload.config'
+import { ROOT_TENANT_WHERE } from '../lib/webbuilder/tenantIdentity'
 
 const COLLECTION = 'tenants'
-const INDEX_NAME = 'domain_1'
+const LEGACY_INDEX_NAME = 'domain_1'
+const DOMAIN_INDEX_NAME = 'customDomains.domain_1'
 
 type MongoIndex = {
   name?: string
@@ -27,10 +33,7 @@ type MongoDb = {
   collection: (name: string) => {
     indexes: () => Promise<MongoIndex[]>
     dropIndex: (name: string) => Promise<unknown>
-    createIndex: (
-      keys: Record<string, number>,
-      options?: Record<string, unknown>,
-    ) => Promise<unknown>
+    createIndex: (key: Record<string, number>, options?: Record<string, unknown>) => Promise<unknown>
   }
 }
 
@@ -51,31 +54,35 @@ async function main() {
     indexes = await collection.indexes()
   } catch {
     payload.logger.info(
-      `Koleksi "${COLLECTION}" belum ada. Tidak ada index yang perlu diperbaiki.`,
+      `Koleksi "${COLLECTION}" belum ada. Tidak ada index yang perlu dibersihkan.`,
     )
     process.exit(0)
   }
 
-  const domainIndex = indexes.find((index) => index.name === INDEX_NAME)
+  const domainIndex = indexes.find((index) => index.name === LEGACY_INDEX_NAME)
+  if (domainIndex) {
+    await collection.dropIndex(LEGACY_INDEX_NAME)
+    payload.logger.info(`Index legacy "${LEGACY_INDEX_NAME}" dihapus.`)
+  } else {
+    payload.logger.info(`Index legacy "${LEGACY_INDEX_NAME}" sudah tidak ada.`)
+  }
 
-  if (!domainIndex) {
-    await collection.createIndex({ domain: 1 }, { name: INDEX_NAME, background: true })
-    payload.logger.info(`Index "${INDEX_NAME}" dibuat sebagai non-unique.`)
-  } else if (domainIndex.unique) {
-    await collection.dropIndex(INDEX_NAME)
-    await collection.createIndex({ domain: 1 }, { name: INDEX_NAME, background: true })
+  const customDomainIndex = indexes.find((index) => index.name === DOMAIN_INDEX_NAME)
+  if (customDomainIndex?.unique) {
+    await collection.dropIndex(DOMAIN_INDEX_NAME)
+    await collection.createIndex({ 'customDomains.domain': 1 }, { background: true })
     payload.logger.info(
-      `Index "${INDEX_NAME}" yang unique dihapus dan dibuat ulang sebagai non-unique.`,
+      `Index "${DOMAIN_INDEX_NAME}" diubah dari unik menjadi non-unik.`,
     )
   } else {
-    payload.logger.info(`Index "${INDEX_NAME}" sudah non-unique. Tidak ada perubahan.`)
+    payload.logger.info(`Index "${DOMAIN_INDEX_NAME}" sudah tidak unik.`)
   }
 
   // Tenant platform tetap memakai navbar/footer di dalam blok halaman
   // (perilaku lama), jadi layout default-nya "canvas".
   const platform = await payload.find({
     collection: 'tenants',
-    where: { type: { equals: 'platform' } },
+    where: ROOT_TENANT_WHERE as never,
     limit: 1,
     depth: 0,
     overrideAccess: true,
@@ -89,7 +96,7 @@ async function main() {
     await payload.update({
       collection: 'tenants',
       id: platformTenant.id,
-      data: { defaultLayoutMode: 'canvas' } as never,
+      data: { defaultLayoutMode: 'canvas', isRootPlatform: true } as never,
       depth: 0,
       overrideAccess: true,
       context: { skipTenantValidation: true },

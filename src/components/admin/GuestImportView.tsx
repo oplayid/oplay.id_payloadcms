@@ -14,8 +14,8 @@ import {
   type GuestImportExportRow,
   type GuestImportParseResult,
   type GuestImportRow,
-} from '@/lib/guestImport'
-import { buildAbsoluteInvitationLink, type InvitationTenantInfo } from '@/lib/invitationShare'
+} from '@/lib/webbuilder/guestImport'
+import { buildAbsoluteInvitationLink, type InvitationTenantInfo } from '@/lib/webbuilder/invitationShare'
 
 type AdminEvent = {
   id: string

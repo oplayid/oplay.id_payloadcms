@@ -6,7 +6,7 @@ import {
   buildAbsoluteInvitationLink,
   buildInvitationWhatsAppLink,
   type InvitationTenantInfo,
-} from '@/lib/invitationShare'
+} from '@/lib/webbuilder/invitationShare'
 
 type TenantInfo = InvitationTenantInfo
 
@@ -29,7 +29,7 @@ function idFromRef(value: unknown): string | null {
 /**
  * Panel "Bagikan Undangan" di sidebar dokumen tamu.
  *
- * Menampilkan link absolut (mengikuti host/domain tenant bila ada), tombol
+ * Menampilkan link absolut (mengikuti subdomain tenant bila ada), tombol
  * salin, dan tombol kirim WhatsApp. Link dibangun dari `linkSlug` yang dibuat
  * server, jadi tidak pernah berubah walau nama tamu diedit.
  */

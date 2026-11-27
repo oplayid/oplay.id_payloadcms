@@ -1,8 +1,8 @@
 import { APIError, type PayloadRequest, type Where } from 'payload'
 import type { User } from '@/payload-types'
 import { userHasTenantAccess } from '@/access'
-import { CACHE_TAGS, invalidateContent } from '@/lib/contentCache'
-import { withTransaction } from '@/lib/transactions'
+import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { withTransaction } from '@/lib/webbuilder/transactions'
 import {
   GUEST_IMPORT_IMPORT_BATCH,
   GUEST_IMPORT_PREVIEW_BATCH,
@@ -14,12 +14,12 @@ import {
   type GuestImportIssue,
   type GuestImportRawValues,
   type GuestImportRecord,
-} from '@/lib/guestImport'
+} from '@/lib/webbuilder/guestImport'
 import {
   buildInvitationLinkSlug,
   generateInvitationCode,
   INVITATION_CODE_LENGTH,
-} from '@/lib/invitationLink'
+} from '@/lib/webbuilder/invitationLink'
 
 /**
  * Impor tamu undangan dari spreadsheet (CSV / tempel tabel).

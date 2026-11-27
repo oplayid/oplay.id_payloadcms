@@ -1,0 +1,576 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  LEGAL_FINANCE_ROLES,
+  LEGAL_LEADERSHIP_ROLES,
+  assignableServiceRoles,
+  assignableServiceScopes,
+  canAssignTenantAccess,
+  canSwitchBranch,
+  canSwitchTenant,
+  getAssignableTenantRoles,
+  getServiceAccessibleBranchIDs,
+  getUserAccessibleBranchIDs,
+  getUserServiceRole,
+  hasDuplicateServiceAssignments,
+  hasRequestServiceRole,
+  hasServiceRoleForTenant,
+  getTenantRole,
+  isBranchManager,
+  isRequestLegalAssignment,
+  isRequestLegalIntern,
+  isRequestServiceModuleEnabled,
+  isSuperAdmin,
+  type TenantAccessEntry,
+} from '@/access/legal/roles'
+import type { DashboardTenantContext } from '@/lib/dashboardCrud'
+import { scopeWhere } from '@/lib/dashboardCrud'
+import { getVisibleNavGroups } from '@/lib/legal/dashboard'
+import {
+  canCreate,
+  canEdit,
+  isSlugVisible,
+} from '@/app/(dashboard)/dashboard/unified-collection-meta'
+
+const TENANT = 'tenant-a'
+
+function groupLabels(groups: ReturnType<typeof getVisibleNavGroups>): string[] {
+  return groups.map((group) => group.label)
+}
+
+function itemHrefs(groups: ReturnType<typeof getVisibleNavGroups>): string[] {
+  return groups.flatMap((group) => group.items.map((item) => item.href))
+}
+
+function memberWith(entry: Partial<TenantAccessEntry> = {}) {
+  return {
+    role: 'member',
+    tenants: [
+      {
+        tenant: TENANT,
+        tenantRole: 'member',
+        webServiceRole: 'none',
+        webServiceScope: 'tenant',
+        legalServiceRole: 'none',
+        legalServiceScope: 'tenant',
+        catalogServiceRole: 'none',
+        catalogServiceScope: 'tenant',
+        ...entry,
+      },
+    ],
+  }
+}
+
+function owner() {
+  return { role: 'member', tenants: [{ tenant: TENANT, tenantRole: 'owner' }] }
+}
+
+function branchManager(branch = 'branch-a') {
+  return {
+    role: 'member',
+    tenants: [{ tenant: TENANT, tenantRole: 'branch_manager', branch }],
+  }
+}
+
+function context(branchID: string | null = null): DashboardTenantContext {
+  return { tenantID: TENANT, branchID, blocked: false, locale: 'id', req: {} }
+}
+
+describe('unified dashboard hierarchy', () => {
+  it('keeps control-plane navigation separate from tenant service modules', () => {
+    const superadmin = { role: 'superadmin' }
+    const groups = getVisibleNavGroups([], superadmin, TENANT)
+
+    expect(isSuperAdmin(superadmin)).toBe(true)
+    expect(groupLabels(groups)).toEqual(
+      expect.arrayContaining(['Platform', 'Pengaturan']),
+    )
+    expect(groupLabels(groups)).not.toContain('Web Builder')
+    expect(groupLabels(groups)).not.toContain('Legal Management')
+    expect(groupLabels(groups)).not.toContain('E-Commerce Katalog')
+    expect(itemHrefs(groups)).toEqual(
+      expect.arrayContaining([
+        '/dashboard/collections/tenants',
+        '/dashboard/collections/templates',
+        '/dashboard/collections/themes',
+        '/dashboard/collections/users',
+      ]),
+    )
+    expect(itemHrefs(groups)).not.toContain('/dashboard/collections/pages')
+    expect(itemHrefs(groups)).not.toContain('/dashboard/collections/matters')
+    expect(itemHrefs(groups)).not.toContain('/dashboard/collections/products')
+
+    expect(isSlugVisible('catalog-inquiries', [], superadmin, TENANT)).toBe(false)
+    expect(isSlugVisible('users', [], superadmin, TENANT)).toBe(true)
+    expect(canEdit('tenants', superadmin, TENANT)).toBe(true)
+    expect(isSlugVisible('themes', [], superadmin, TENANT)).toBe(true)
+    expect(isSlugVisible('templates', [], superadmin, TENANT)).toBe(true)
+    expect(isSlugVisible('redirects', [], superadmin, TENANT)).toBe(false)
+
+    // Keanggotaan owner eksplisit membuat superadmin tunduk pada modul tenant
+    // yang sama seperti manager utama biasa.
+    const platformOwner = {
+      role: 'superadmin',
+      tenants: [{ tenant: TENANT, tenantRole: 'owner' }],
+    }
+    const allModules = ['web-builder', 'legal-cases', 'ecommerce-catalog']
+    expect(groupLabels(getVisibleNavGroups(allModules, platformOwner, TENANT))).toEqual(
+      expect.arrayContaining(['Web Builder', 'Legal Management', 'E-Commerce Katalog']),
+    )
+    expect(isSlugVisible('catalog-inquiries', allModules, platformOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('matters', allModules, platformOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('redirects', ['web-builder'], platformOwner, TENANT)).toBe(true)
+  })
+
+  it('keeps module gating for tenant roles', () => {
+    const webEditor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
+    const groups = getVisibleNavGroups(['web-builder'], webEditor, TENANT)
+
+    expect(groupLabels(groups)).toContain('Web Builder')
+    expect(groupLabels(groups)).not.toContain('Legal Management')
+    expect(groupLabels(groups)).not.toContain('E-Commerce Katalog')
+    expect(isSlugVisible('pages', ['web-builder'], webEditor, TENANT)).toBe(true)
+    expect(isSlugVisible('pages', ['legal-cases'], webEditor, TENANT)).toBe(false)
+  })
+
+  it('uses editor for Web Builder and marketing for E-Commerce only', () => {
+    const editor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
+    expect(canCreate('pages', editor, TENANT)).toBe(true)
+    expect(isSlugVisible('pages', ['web-builder'], editor, TENANT)).toBe(true)
+
+    const marketing = memberWith({ catalogServiceRole: 'marketing', catalogServiceScope: 'tenant' })
+    expect(canCreate('products', marketing, TENANT)).toBe(true)
+    expect(isSlugVisible('catalog-inquiries', ['ecommerce-catalog'], marketing, TENANT)).toBe(true)
+    expect(isSlugVisible('pages', ['web-builder'], marketing, TENANT)).toBe(false)
+
+    // Nilai lama bukan lagi role layanan yang valid.
+    expect(isSlugVisible('pages', ['web-builder'], memberWith({ webServiceRole: 'viewer' }), TENANT)).toBe(false)
+    expect(isSlugVisible('products', ['ecommerce-catalog'], memberWith({ catalogServiceRole: 'manager' }), TENANT)).toBe(false)
+  })
+
+  it('gives owner and branch manager the right automatic service roles', () => {
+    const tenantOwner = owner()
+    expect(getUserServiceRole(tenantOwner, 'web-builder', TENANT)).toBe('editor')
+    expect(getUserServiceRole(tenantOwner, 'legal-cases', TENANT)).toBe('managing_partner')
+    expect(getUserServiceRole(tenantOwner, 'ecommerce-catalog', TENANT)).toBe('marketing')
+    expect(getUserAccessibleBranchIDs(tenantOwner, TENANT)).toBeNull()
+
+    const manager = branchManager('branch-a')
+    expect(isBranchManager(manager, TENANT, 'branch-a')).toBe(true)
+    expect(isBranchManager(manager, TENANT, 'branch-b')).toBe(false)
+    expect(getUserServiceRole(manager, 'web-builder', TENANT, 'branch-a')).toBe('editor')
+    expect(getUserServiceRole(manager, 'web-builder', TENANT, 'branch-b')).toBeNull()
+    expect(hasServiceRoleForTenant(manager, 'legal-cases', ['managing_partner'], TENANT, 'branch-b')).toBe(false)
+    expect(getUserAccessibleBranchIDs(manager, TENANT)).toEqual(['branch-a'])
+  })
+
+  it('limits global assets to superadmin and tenant config to owner', () => {
+    const tenantOwner = owner()
+    expect(isSlugVisible('themes', ['web-builder'], tenantOwner, TENANT)).toBe(false)
+    expect(isSlugVisible('templates', ['web-builder'], tenantOwner, TENANT)).toBe(false)
+    expect(isSlugVisible('redirects', ['web-builder'], tenantOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('tenants', ['web-builder'], tenantOwner, TENANT)).toBe(true)
+    expect(canEdit('tenants', tenantOwner, TENANT)).toBe(true)
+
+    const branch = branchManager()
+    expect(isSlugVisible('redirects', ['web-builder'], branch, TENANT, 'branch-a')).toBe(false)
+    expect(isSlugVisible('tenants', ['web-builder'], branch, TENANT, 'branch-a')).toBe(false)
+
+    const editor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
+    expect(isSlugVisible('redirects', ['web-builder'], editor, TENANT)).toBe(false)
+    expect(isSlugVisible('tenants', ['web-builder'], editor, TENANT)).toBe(false)
+  })
+
+  it('restricts user management to superadmin, owner, and branch manager', () => {
+    const pureEditor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
+    expect(isSlugVisible('users', [], pureEditor, TENANT)).toBe(false)
+    expect(canCreate('users', pureEditor, TENANT)).toBe(false)
+    expect(itemHrefs(getVisibleNavGroups([], pureEditor, TENANT))).not.toContain(
+      '/dashboard/collections/users',
+    )
+
+    for (const manager of [owner(), branchManager()]) {
+      expect(isSlugVisible('users', [], manager, TENANT)).toBe(true)
+      expect(canCreate('users', manager, TENANT)).toBe(true)
+      expect(itemHrefs(getVisibleNavGroups([], manager, TENANT))).toContain(
+        '/dashboard/collections/users',
+      )
+    }
+  })
+
+  it('enforces the owner/branch-manager grant hierarchy', () => {
+    const tenantOwner = owner()
+    const manager = branchManager('branch-a')
+    const superadmin = { role: 'superadmin' }
+
+    expect(canSwitchTenant(superadmin)).toBe(true)
+    expect(canSwitchTenant(tenantOwner)).toBe(false)
+    expect(canSwitchBranch(tenantOwner, TENANT)).toBe(true)
+    expect(canSwitchBranch(manager, TENANT)).toBe(true)
+    expect(canSwitchBranch(memberWith({ webServiceRole: 'editor' }), TENANT)).toBe(false)
+
+    expect(canAssignTenantAccess(superadmin, [{ tenant: TENANT, tenantRole: 'owner' }], TENANT)).toBe(true)
+
+    expect(
+      canAssignTenantAccess(
+        tenantOwner,
+        [{ tenant: TENANT, tenantRole: 'branch_manager', branch: 'branch-b' }],
+        TENANT,
+      ),
+    ).toBe(true)
+    expect(
+      canAssignTenantAccess(
+        tenantOwner,
+        [{ tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor' }],
+        TENANT,
+      ),
+    ).toBe(true)
+    expect(canAssignTenantAccess(tenantOwner, [{ tenant: TENANT, tenantRole: 'owner' }], TENANT)).toBe(false)
+
+    expect(
+      canAssignTenantAccess(
+        manager,
+        [
+          {
+            tenant: TENANT,
+            tenantRole: 'member',
+            branch: 'branch-a',
+            webServiceRole: 'editor',
+            webServiceScope: 'branch',
+            webServiceBranch: 'branch-a',
+          },
+        ],
+        TENANT,
+        'branch-a',
+      ),
+    ).toBe(true)
+    expect(
+      canAssignTenantAccess(
+        manager,
+        [{ tenant: TENANT, tenantRole: 'member', branch: 'branch-b' }],
+        TENANT,
+      ),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(
+        manager,
+        [{ tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' }],
+        TENANT,
+      ),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(
+        manager,
+        [{ tenant: TENANT, tenantRole: 'branch_manager', branch: 'branch-a' }],
+        TENANT,
+      ),
+    ).toBe(false)
+  })
+
+  it('aggregates multiple tenant rows by the highest role and tightest manager branch', () => {
+    const user = {
+      role: 'member',
+      tenants: [
+        { tenant: TENANT, tenantRole: 'member', branch: 'branch-b' },
+        { tenant: TENANT, tenantRole: 'branch_manager', branch: 'branch-a' },
+      ],
+    }
+
+    expect(getTenantRole(user, TENANT)).toBe('branch_manager')
+    expect(isBranchManager(user, TENANT, 'branch-a')).toBe(true)
+    expect(isBranchManager(user, TENANT, 'branch-b')).toBe(false)
+    expect(
+      canAssignTenantAccess(
+        user,
+        [{ tenant: TENANT, tenantRole: 'member', branch: 'branch-b' }],
+        TENANT,
+      ),
+    ).toBe(false)
+
+    const aggregatedOwner = {
+      role: 'member',
+      tenants: [
+        { tenant: TENANT, tenantRole: 'member', branch: 'branch-b' },
+        { tenant: TENANT, tenantRole: 'owner' },
+      ],
+    }
+    expect(getTenantRole(aggregatedOwner, TENANT)).toBe('owner')
+    expect(getUserAccessibleBranchIDs(aggregatedOwner, TENANT)).toBeNull()
+  })
+
+  it('reads legacy multi-row grants safely but rejects duplicate new assignments', () => {
+    const user = {
+      role: 'member',
+      tenants: [
+        {
+          tenant: TENANT,
+          tenantRole: 'member',
+          webServiceRole: 'editor',
+          webServiceScope: 'branch',
+          webServiceBranch: 'branch-a',
+          catalogServiceRole: 'marketing',
+          catalogServiceScope: 'branch',
+          catalogServiceBranch: 'branch-b',
+        },
+        {
+          tenant: TENANT,
+          tenantRole: 'member',
+          legalServiceRole: 'finance',
+          legalServiceScope: 'tenant',
+        },
+        {
+          tenant: TENANT,
+          tenantRole: 'member',
+          legalServiceRole: 'finance',
+          legalServiceScope: 'tenant',
+        },
+      ],
+    }
+
+    // Batas akses dihitung per modul. Grant legal tenant-wide tidak boleh
+    // mewariskan akses web/ecommerce ke cabang lain.
+    expect(getServiceAccessibleBranchIDs(user, 'web-builder', TENANT)).toEqual(['branch-a'])
+    expect(getServiceAccessibleBranchIDs(user, 'ecommerce-catalog', TENANT)).toEqual(['branch-b'])
+    expect(getServiceAccessibleBranchIDs(user, 'legal-cases', TENANT)).toBeNull()
+    // Secara global, tenant-wide legal mencakup semua cabang.
+    expect(getUserAccessibleBranchIDs(user, TENANT)).toBeNull()
+    expect(hasServiceRoleForTenant(user, 'web-builder', ['editor'], TENANT, 'branch-a')).toBe(true)
+    expect(hasServiceRoleForTenant(user, 'web-builder', ['editor'], TENANT, 'branch-b')).toBe(false)
+    expect(hasServiceRoleForTenant(user, 'ecommerce-catalog', ['marketing'], TENANT, 'branch-b')).toBe(true)
+    expect(hasServiceRoleForTenant(user, 'legal-cases', ['finance'], TENANT, 'branch-b')).toBe(true)
+    expect(isSlugVisible('pages', ['web-builder'], user, TENANT, 'branch-a')).toBe(true)
+    expect(isSlugVisible('products', ['ecommerce-catalog'], user, TENANT, 'branch-b')).toBe(true)
+
+    // Penulisan baru tidak boleh menggandakan role layanan yang sama.
+    expect(hasDuplicateServiceAssignments(user.tenants)).toBe(true)
+    expect(canAssignTenantAccess(owner(), user.tenants, TENANT)).toBe(false)
+  })
+
+  it('applies branch scope to dashboard queries', () => {
+    const branchEditor = memberWith({
+      webServiceRole: 'editor',
+      webServiceScope: 'branch',
+      webServiceBranch: 'branch-a',
+    })
+
+    expect(scopeWhere('pages', undefined, context(null), branchEditor)).toMatchObject({
+      and: [
+        { branch: { equals: 'branch-a' } },
+        { tenant: { equals: TENANT } },
+      ],
+    })
+    expect(scopeWhere('pages', undefined, context('branch-b'), branchEditor)).toEqual({
+      id: { equals: '__oplay_dashboard_blocked__' },
+    })
+    expect(scopeWhere('pages', undefined, context('branch-b'), owner())).toMatchObject({
+      and: [
+        { branch: { equals: 'branch-b' } },
+        { tenant: { equals: TENANT } },
+      ],
+    })
+    // Superadmin tanpa keanggotaan tidak memiliki grant layanan di tenant ini.
+    expect(scopeWhere('pages', undefined, context(null), { role: 'superadmin' })).toEqual({
+      id: { equals: '__oplay_dashboard_blocked__' },
+    })
+    const platformOwner = {
+      role: 'superadmin',
+      tenants: [{ tenant: TENANT, tenantRole: 'owner' }],
+    }
+    expect(scopeWhere('pages', undefined, context(null), platformOwner)).toMatchObject({
+      tenant: { equals: TENANT },
+    })
+  })
+
+  it('uses the active tenant and branch from request headers', () => {
+    const user = memberWith({
+      webServiceRole: 'editor',
+      webServiceScope: 'branch',
+      webServiceBranch: 'branch-a',
+    })
+    const requestFor = (tenantID: string, branchID?: string) => ({
+      user,
+      headers: {
+        get: (name: string) => {
+          if (name === 'cookie') return `payload-tenant=${tenantID}`
+          if (name === 'payload-branch') return branchID ?? null
+          return null
+        },
+      },
+    })
+
+    expect(hasRequestServiceRole(requestFor(TENANT, 'branch-a'), 'web-builder', 'editor')).toBe(true)
+    expect(hasRequestServiceRole(requestFor(TENANT, 'branch-b'), 'web-builder', 'editor')).toBe(false)
+    expect(hasRequestServiceRole(requestFor(TENANT), 'web-builder', 'editor')).toBe(false)
+    expect(hasRequestServiceRole(requestFor('tenant-other', 'branch-a'), 'web-builder', 'editor')).toBe(false)
+  })
+
+  it('treats LBH/OBH roles as the lawfirm equivalents', () => {
+    const director = memberWith({
+      legalServiceRole: 'direktur',
+      legalServiceScope: 'tenant',
+    })
+    const publicLawyer = memberWith({
+      legalServiceRole: 'pengacara_publik',
+      legalServiceScope: 'tenant',
+    })
+    const treasurer = memberWith({
+      legalServiceRole: 'bendahara',
+      legalServiceScope: 'tenant',
+    })
+
+    expect(getUserServiceRole(director, 'legal-cases', TENANT)).toBe('direktur')
+    expect(canCreate('matters', director, TENANT)).toBe(true)
+    expect(canCreate('matters', publicLawyer, TENANT)).toBe(true)
+    expect(canCreate('invoices', treasurer, TENANT)).toBe(true)
+
+    const request = (user: unknown) => ({
+      user,
+      headers: {
+        get: (name: string) => (name === 'cookie' ? `payload-tenant=${TENANT}` : null),
+      },
+    })
+    expect(hasRequestServiceRole(request(director), 'legal-cases', ...LEGAL_LEADERSHIP_ROLES)).toBe(true)
+    expect(hasRequestServiceRole(request(treasurer), 'legal-cases', ...LEGAL_FINANCE_ROLES)).toBe(true)
+  })
+
+  it('limits administrasi to matters/contacts and internship to court schedules', () => {
+    const administrasi = memberWith({
+      legalServiceRole: 'administrasi',
+      legalServiceScope: 'tenant',
+    })
+    const internship = memberWith({
+      legalServiceRole: 'internship',
+      legalServiceScope: 'tenant',
+    })
+    const modules = ['legal-cases']
+
+    expect(isSlugVisible('matters', modules, administrasi, TENANT)).toBe(true)
+    expect(isSlugVisible('contacts', modules, administrasi, TENANT)).toBe(true)
+    expect(isSlugVisible('activities', modules, administrasi, TENANT)).toBe(false)
+    expect(isSlugVisible('dockets', modules, administrasi, TENANT)).toBe(true)
+    expect(canEdit('matters', administrasi, TENANT)).toBe(true)
+    expect(canCreate('matters', administrasi, TENANT)).toBe(false)
+
+    expect(isSlugVisible('dockets', modules, internship, TENANT)).toBe(true)
+    expect(isSlugVisible('matters', modules, internship, TENANT)).toBe(false)
+    expect(isSlugVisible('contacts', modules, internship, TENANT)).toBe(false)
+    expect(canCreate('dockets', internship, TENANT)).toBe(false)
+    expect(canEdit('dockets', internship, TENANT)).toBe(false)
+
+    const request = (user: unknown) => ({
+      user,
+      headers: {
+        get: (name: string) => (name === 'cookie' ? `payload-tenant=${TENANT}` : null),
+      },
+    })
+    // Role terbatas tidak boleh diwariskan dari bypass superadmin/manager.
+    expect(isRequestLegalAssignment(request(administrasi))).toBe(true)
+    expect(isRequestLegalAssignment(request(owner()))).toBe(false)
+    expect(isRequestLegalAssignment(request({ role: 'superadmin' }))).toBe(false)
+    expect(isRequestLegalIntern(request(internship))).toBe(true)
+    expect(isRequestLegalIntern(request(owner()))).toBe(false)
+  })
+
+  it('keeps role dropdowns strictly hierarchical and in sync with tenant modules', () => {
+    const superadmin = { role: 'superadmin' }
+    const tenantOwner = owner()
+    const manager = branchManager('branch-a')
+    const lawfirmTenant = { enabledModules: ['legal-cases'], legalOrganizationType: 'lawfirm' }
+    const legalAidTenant = { enabledModules: ['legal-cases'], legalOrganizationType: 'legal-aid' }
+
+    expect(getAssignableTenantRoles(superadmin, TENANT)).toEqual(['owner', 'branch_manager', 'member'])
+    expect(getAssignableTenantRoles(tenantOwner, TENANT)).toEqual(['branch_manager', 'member'])
+    expect(getAssignableTenantRoles(manager, TENANT)).toEqual(['member'])
+    expect(getAssignableTenantRoles(tenantOwner, TENANT, { hasMultipleBranches: false })).toEqual([
+      'member',
+    ])
+
+    // Manager tidak boleh membuat role padanan manager di dalam satu layanan.
+    expect(assignableServiceRoles(tenantOwner, 'legal-cases', lawfirmTenant)).toContain('senior_associate')
+    expect(assignableServiceRoles(tenantOwner, 'legal-cases', lawfirmTenant)).not.toContain('managing_partner')
+    expect(assignableServiceRoles(tenantOwner, 'legal-cases', legalAidTenant)).toContain('pengacara_publik')
+    expect(assignableServiceRoles(tenantOwner, 'legal-cases', legalAidTenant)).not.toContain('direktur')
+
+    // Modul yang tidak diaktifkan superadmin tidak punya role selain none.
+    expect(assignableServiceRoles(tenantOwner, 'ecommerce-catalog', lawfirmTenant)).toEqual(['none'])
+    expect(assignableServiceRoles(tenantOwner, 'web-builder', { enabledModules: ['web-builder'] })).toEqual([
+      'none',
+      'editor',
+    ])
+
+    // Superadmin menentukan modul/kategori, tetapi tetap tidak boleh menulis
+    // role padanan manager sebagai role staf.
+    expect(assignableServiceRoles(superadmin, 'legal-cases', lawfirmTenant)).toContain('senior_associate')
+    expect(assignableServiceRoles(superadmin, 'legal-cases', lawfirmTenant)).not.toContain('managing_partner')
+    expect(assignableServiceScopes(superadmin, TENANT)).toEqual(['tenant'])
+  })
+
+  it('rejects duplicate, overlapping, and out-of-authority user assignments', () => {
+    const tenantOwner = owner()
+    const manager = branchManager('branch-a')
+
+    expect(
+      canAssignTenantAccess(tenantOwner, [
+        { tenant: TENANT, tenantRole: 'member', legalServiceRole: 'managing_partner' },
+      ], TENANT),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(tenantOwner, [
+        { tenant: TENANT, tenantRole: 'owner' },
+      ], TENANT),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(tenantOwner, [
+        { tenant: TENANT, tenantRole: 'branch_manager', branch: 'branch-a', legalServiceRole: 'direktur' },
+      ], TENANT),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(tenantOwner, [
+        { tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' },
+        { tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' },
+      ], TENANT),
+    ).toBe(false)
+    expect(
+      canAssignTenantAccess(manager, [
+        {
+          tenant: TENANT,
+          tenantRole: 'member',
+          branch: 'branch-a',
+          webServiceRole: 'editor',
+          webServiceScope: 'branch',
+          webServiceBranch: 'branch-a',
+        },
+      ], TENANT, 'branch-a'),
+    ).toBe(true)
+  })
+
+  it('blocks service APIs when the superadmin has not enabled the module', async () => {
+    const tenant = {
+      id: TENANT,
+      enabledModules: ['web-builder'],
+    }
+    const requestFor = (user: unknown) => ({
+      user,
+      context: {},
+      payload: {
+        findByID: async () => tenant,
+      },
+      headers: {
+        get: (name: string) => (name === 'cookie' ? `payload-tenant=${TENANT}` : null),
+      },
+    })
+
+    expect(await isRequestServiceModuleEnabled(requestFor(owner()), 'web-builder')).toBe(true)
+    expect(await isRequestServiceModuleEnabled(requestFor(owner()), 'legal-cases')).toBe(false)
+
+    // Superadmin adalah operator platform, bukan owner implisit tenant.
+    expect(await isRequestServiceModuleEnabled(requestFor({ role: 'superadmin' }), 'legal-cases')).toBe(false)
+    // Setelah impersonasi/keanggotaan eksplisit, gate modul tetap berlaku.
+    const supportUser = {
+      role: 'superadmin',
+      tenants: [{ tenant: TENANT, tenantRole: 'owner' }],
+    }
+    expect(await isRequestServiceModuleEnabled(requestFor(supportUser), 'legal-cases')).toBe(false)
+    expect(await isRequestServiceModuleEnabled(requestFor(supportUser), 'web-builder')).toBe(true)
+  })
+})

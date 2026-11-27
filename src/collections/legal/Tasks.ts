@@ -1,0 +1,116 @@
+import {
+  LEGAL_LEADERSHIP_ROLES,
+  canRequestAccessService,
+  hasRequestServiceRole,
+  isClient,
+  isRequestManagingPartner,
+} from '@/access/legal/roles'
+import { branchField } from '@/collections/shared/branchField'
+import type {
+  CollectionBeforeChangeHook,
+  CollectionConfig,
+  CollectionSlug,
+  PayloadRequest,
+} from 'payload'
+
+const slug = (value: string): CollectionSlug => value as CollectionSlug
+
+type RolePredicate = (input: any) => unknown
+
+const roleAllows = (predicate: RolePredicate, req: PayloadRequest): boolean => {
+  if (!req.user) {
+    return false
+  }
+  return predicate(req.user) === true || predicate({ req }) === true
+}
+
+const roleNames = (req: PayloadRequest): string[] => {
+  const user = req.user as { role?: unknown; roles?: unknown } | null
+  if (!user) {
+    return []
+  }
+  if (Array.isArray(user.roles)) {
+    return user.roles.filter((role): role is string => typeof role === 'string')
+  }
+  return typeof user.role === 'string' ? [user.role] : []
+}
+
+const hasRoleName = (req: PayloadRequest, ...names: string[]): boolean =>
+  roleNames(req).some((role) => names.includes(role)) ||
+  hasRequestServiceRole(req, 'legal-cases', ...names)
+
+const isInternalRole = (req: PayloadRequest): boolean =>
+  canRequestAccessService(req, 'legal-cases')
+
+const isClientRole = (req: PayloadRequest): boolean =>
+  roleAllows(isClient, req) || hasRoleName(req, 'client')
+
+const isPartner = (req: PayloadRequest): boolean =>
+  isRequestManagingPartner(req) || hasRoleName(req, ...LEGAL_LEADERSHIP_ROLES)
+
+const internalOnly = ({ req }: { req: PayloadRequest }): boolean =>
+  isInternalRole(req) && !isClientRole(req)
+
+const setAssignedBy: CollectionBeforeChangeHook = ({ data, operation, req }) => {
+  if (operation === 'create' && req.user?.id) {
+    const values = data as Record<string, unknown>
+    if (values.assignedBy === undefined || values.assignedBy === null) {
+      values.assignedBy = req.user.id
+    }
+  }
+  return data
+}
+
+export const Tasks: CollectionConfig = {
+  slug: 'tasks',
+  admin: {
+    useAsTitle: 'title',
+    defaultColumns: ['title', 'matter', 'assignedTo', 'priority', 'status', 'dueDate'],
+  },
+  indexes: [{ fields: ['matter', 'status'] }, { fields: ['assignedTo', 'status'] }],
+  hooks: {
+    beforeChange: [setAssignedBy],
+  },
+  access: {
+    admin: internalOnly,
+    create: internalOnly,
+    read: internalOnly,
+    update: internalOnly,
+    delete: ({ req }) => isPartner(req),
+  },
+  fields: [
+    {
+      name: 'matter',
+      type: 'relationship',
+      relationTo: slug('matters'),
+      required: true,
+    },
+    { name: 'title', type: 'text', required: true },
+    { name: 'description', type: 'textarea' },
+    {
+      name: 'assignedTo',
+      type: 'relationship',
+      relationTo: slug('users'),
+      required: true,
+    },
+    {
+      name: 'assignedBy',
+      type: 'relationship',
+      relationTo: slug('users'),
+    },
+    { name: 'dueDate', type: 'date', required: true },
+    {
+      name: 'priority',
+      type: 'select',
+      options: ['low', 'medium', 'high', 'urgent'],
+      defaultValue: 'medium',
+    },
+    {
+      name: 'status',
+      type: 'select',
+      options: ['todo', 'in_progress', 'review', 'done'],
+      defaultValue: 'todo',
+    },
+    branchField,
+  ],
+}
