@@ -66,13 +66,23 @@ import {
   type ServiceModule,
 } from './access/legal/roles'
 import { mcpConfig } from './plugins/mcp'
-import { publicWebReadWhere } from './lib/platform/publicRead'
+import { publicCatalogReadWhere, publicWebReadWhere } from './lib/platform/publicRead'
+import { impersonationAllowsControlPlane } from './lib/platform/impersonationTokens'
 import { createEmailAdapter } from './lib/email'
 import { ensurePlatformTenant } from './lib/webbuilder/ensurePlatformTenant'
 import { getServerURL } from './lib/webbuilder/urls'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
+
+const payloadSecret = process.env.PAYLOAD_SECRET?.trim() || ''
+const databaseURL = process.env.DATABASE_URL?.trim() || ''
+
+// Jangan pernah mulai proses produksi dengan secret/DB kosong: Payload bisa
+// menerima string kosong dan gagal belakangan dengan error yang menyesatkan.
+if (process.env.NODE_ENV === 'production' && (!payloadSecret || !databaseURL)) {
+  throw new Error('PAYLOAD_SECRET dan DATABASE_URL wajib diisi pada lingkungan produksi.')
+}
 
 function optionValue(option: Option): string {
   return typeof option === 'string' ? option : String(option.value)
@@ -100,7 +110,9 @@ function siblingTenantInfo(siblingData: Record<string, unknown>) {
  * otomatis menjadi manager pada koleksi layanan tenant.
  */
 function canWriteTenantAssignments(req: any): boolean {
-  return Boolean(req?.user) && (isPlatformSuperAdmin(req.user) || isRequestTenantManager(req))
+  if (!req?.user) return false
+  if (isPlatformSuperAdmin(req.user)) return impersonationAllowsControlPlane(req.user)
+  return isRequestTenantManager(req)
 }
 
 /**
@@ -109,8 +121,14 @@ function canWriteTenantAssignments(req: any): boolean {
  * (halaman, matter, produk, ...) tetap memakai scope plugin — superadmin tidak
  * otomatis menjadi staf tenant.
  */
-function controlPlaneAccessResultOverride({ accessResult, req }: any) {
-  return isPlatformSuperAdmin(req?.user) ? true : accessResult
+function controlPlaneAccessResultOverride({ accessKey, accessResult, req }: any) {
+  if (!isPlatformSuperAdmin(req?.user)) return accessResult
+  if (impersonationAllowsControlPlane(req.user)) return true
+
+  // Sesi terbatas tidak boleh menulis aset/struktur control plane. Untuk
+  // pembacaan, kembalikan constraint plugin agar tetap terikat tenant aktif.
+  if (accessKey === 'read') return accessResult
+  return false
 }
 
 function siblingTenantID(siblingData: Record<string, unknown>, req: any): string | null {
@@ -218,6 +236,10 @@ function serviceModuleAccessOverride(module: ServiceModule, collectionSlug: stri
       const publicWhere = await publicWebReadWhere(req, collectionSlug)
       if (publicWhere) return publicWhere
     }
+    if (accessKey === 'read' && module === 'ecommerce-catalog') {
+      const publicWhere = await publicCatalogReadWhere(req, collectionSlug)
+      if (publicWhere) return publicWhere
+    }
     return (await isRequestServiceModuleEnabled(req, module)) ? accessResult : false
   }
 }
@@ -293,7 +315,7 @@ export default buildConfig({
     CatalogInquiries,
   ],
   editor: lexicalEditor(),
-  secret: process.env.PAYLOAD_SECRET || '',
+  secret: payloadSecret,
   localization: {
     locales: [
       { label: 'Bahasa Indonesia', code: 'id' },
@@ -306,7 +328,7 @@ export default buildConfig({
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
   db: mongooseAdapter({
-    url: process.env.DATABASE_URL || '',
+    url: databaseURL,
   }),
   email: createEmailAdapter(),
   sharp,

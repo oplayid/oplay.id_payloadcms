@@ -50,6 +50,7 @@ const redactAuthSecrets = (response: MCPResponse): MCPResponse => ({
       .replace(/("salt"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("resetPasswordToken"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("verificationToken"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
+      .replace(/("token"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("apiKey"\s*:\s*)"[^"]*"/g, '$1"[redacted]"'),
   })),
 })
@@ -144,9 +145,12 @@ export const mcpConfig = {
     'audit-logs': readable(
       'Append-only audit trail for tenant, membership, grant, and impersonation changes.',
     ),
-    'impersonation-sessions': readable(
-      'Time-limited, audited superadmin support sessions scoped to one tenant.',
-    ),
+    'impersonation-sessions': {
+      ...readable(
+        'Time-limited, audited superadmin support sessions scoped to one tenant.',
+      ),
+      overrideResponse: redactAuthSecrets,
+    },
 
     // Web Builder
     pages: manageable('Web Builder pages rendered by the public catch-all route.'),

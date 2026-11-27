@@ -1,5 +1,5 @@
 import type { CollectionConfig } from 'payload'
-import { webEditorAccess } from '@/access'
+import { sharedAssetEditorAccess } from '@/access'
 import { branchField } from './branchField'
 
 export const Media: CollectionConfig = {
@@ -9,9 +9,9 @@ export const Media: CollectionConfig = {
   },
   access: {
     read: () => true,
-    create: webEditorAccess,
-    update: webEditorAccess,
-    delete: webEditorAccess,
+    create: sharedAssetEditorAccess,
+    update: sharedAssetEditorAccess,
+    delete: sharedAssetEditorAccess,
   },
   fields: [
     {

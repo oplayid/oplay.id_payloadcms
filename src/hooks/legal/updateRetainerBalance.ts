@@ -48,6 +48,7 @@ const recomputeMatterBalance = async (
     where: { matter: { equals: matterId } },
     limit: 1000,
     depth: 0,
+    overrideAccess: true,
     req,
   })
 
@@ -74,6 +75,7 @@ const recomputeMatterBalance = async (
     collection: MATTERS_SLUG,
     id: matterId,
     data: { retainerBalance: balance } as never,
+    overrideAccess: true,
     req,
     context: { ...context, skipRetainerSync: true },
   })

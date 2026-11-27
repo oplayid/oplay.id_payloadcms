@@ -8,6 +8,7 @@ import {
 } from 'payload'
 import { isSuperAdmin, superAdminFieldOnly } from '@/access'
 import { writeAuditLog } from '@/lib/platform/audit'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import { applyImpersonationToUser } from '@/lib/platform/impersonation'
 import { syncUserToMemberships } from '@/lib/platform/membershipMirror'
 import {
@@ -38,10 +39,15 @@ import {
   type ServiceModule,
 } from '@/access/legal/roles'
 
-const superAdminOrTenantManager: FieldAccess = ({ req }) =>
-  Boolean(req.user) && (isSuperAdmin(req.user) || isRequestTenantManager(req))
+const canSuperadminManageAccounts = (req: PayloadRequest): boolean =>
+  isSuperAdmin(req.user) && impersonationAllowsControlPlane(req.user)
 
-const roleWriteAccess: FieldAccess = ({ req }) => isSuperAdmin(req.user)
+const superAdminOrTenantManager: FieldAccess = ({ req }) =>
+  Boolean(req.user) &&
+  (canSuperadminManageAccounts(req) ||
+    (!isSuperAdmin(req.user) && isRequestTenantManager(req)))
+
+const roleWriteAccess: FieldAccess = ({ req }) => canSuperadminManageAccounts(req)
 
 /**
  * Identitas platform hanya dibaca superadmin, pengelola tenant, atau pemilik
@@ -299,10 +305,11 @@ export const Users: CollectionConfig = {
     admin: ({ req }) => isSuperAdmin(req.user),
     read: ({ req }) => userReadWhere(req.user),
     create: ({ req }) =>
-      Boolean(req.user) && (isSuperAdmin(req.user) || isRequestTenantManager(req)),
+      Boolean(req.user) &&
+      (canSuperadminManageAccounts(req) || (!isSuperAdmin(req.user) && isRequestTenantManager(req))),
     delete: async ({ req, id }) => {
       if (!req.user || !id) return false
-      if (isSuperAdmin(req.user)) return true
+      if (isSuperAdmin(req.user)) return canSuperadminManageAccounts(req)
 
       const target = await req.payload.findByID({
         collection: 'users',
@@ -320,7 +327,7 @@ export const Users: CollectionConfig = {
     },
     update: async ({ req, id }) => {
       if (!req.user) return false
-      if (isSuperAdmin(req.user)) return true
+      if (isSuperAdmin(req.user)) return canSuperadminManageAccounts(req)
       if (id !== undefined && id !== null && String(id) === String(req.user.id)) return true
       if (!id) return false
 

@@ -25,6 +25,15 @@ export const catalogGridField: Block = {
       max: 48,
     },
     {
+      name: 'category',
+      type: 'relationship',
+      relationTo: 'product-categories',
+      label: 'Kategori (opsional)',
+      admin: {
+        description: 'Batasi katalog ke satu kategori produk.',
+      },
+    },
+    {
       name: 'onlyFeatured',
       type: 'checkbox',
       label: 'Hanya produk unggulan',

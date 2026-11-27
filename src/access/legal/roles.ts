@@ -597,8 +597,11 @@ export async function getRequestEffectiveTenantID(req?: any): Promise<string | n
   const token = readImpersonationToken(req.headers)
   if (!token) return null
 
+  const actorID = toID((req.user as { id?: unknown } | null)?.id ?? req.user)
+  if (!actorID) return null
+
   req.context ??= {}
-  const cacheKey = `__oplayImpersonationTenant:${token}`
+  const cacheKey = `__oplayImpersonationTenant:${actorID}:${token}`
   if (Object.prototype.hasOwnProperty.call(req.context, cacheKey)) {
     return toID(req.context[cacheKey])
   }
@@ -609,6 +612,7 @@ export async function getRequestEffectiveTenantID(req?: any): Promise<string | n
       where: {
         and: [
           { token: { equals: token } },
+          { actor: { equals: actorID } },
           { status: { equals: 'active' } },
           { expiresAt: { greater_than: new Date().toISOString() } },
         ],

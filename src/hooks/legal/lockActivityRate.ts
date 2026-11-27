@@ -34,6 +34,7 @@ export const lockActivityRate: CollectionBeforeChangeHook = async ({
         collection: 'users',
         id: userId,
         depth: 0,
+        overrideAccess: true,
         req,
       })
 

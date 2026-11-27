@@ -16,7 +16,9 @@ export const Products: CollectionConfig = {
     description: 'Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).',
   },
   access: {
-    read: () => true,
+    // Publik hanya boleh melihat produk yang sengaja ditandai; blok katalog
+    // server-side memakai filter yang sama, REST publik tidak boleh mengabaikan.
+    read: ({ req }) => (req.user ? true : { showOnWebsite: { equals: true } }),
     create: catalogEditorAccess,
     update: catalogEditorAccess,
     delete: catalogEditorAccess,
@@ -180,6 +182,15 @@ export const Products: CollectionConfig = {
       type: 'checkbox',
       defaultValue: false,
       label: 'Tampilkan sebagai unggulan',
+    },
+    {
+      name: 'showOnWebsite',
+      type: 'checkbox',
+      defaultValue: false,
+      label: 'Tampilkan di website publik',
+      admin: {
+        description: 'Blok katalog publik hanya menampilkan produk yang ditandai ini.',
+      },
     },
     branchField,
   ],

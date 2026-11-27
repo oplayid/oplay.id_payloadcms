@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { tenantContentScopeForUser, userHasTenantAccess } from '@/access'
+import { Products } from '@/collections/ecommerce/Products'
+import { Branches } from '@/collections/shared/Branches'
 import { Members } from '@/collections/shared/Members'
 import {
   canAssignMembershipRole,
@@ -15,6 +17,10 @@ import {
   IMPERSONATION_HEADER,
   applyImpersonationToUser,
 } from '@/lib/platform/impersonation'
+import {
+  IMPERSONATION_SCOPES_KEY,
+  impersonationAllowsControlPlane,
+} from '@/lib/platform/impersonationTokens'
 import { buildMirrorRows } from '@/lib/platform/membershipMirror'
 import { publicWebReadWhere } from '@/lib/platform/publicRead'
 
@@ -245,27 +251,40 @@ describe('PaaS schema helpers', () => {
       status: 'active',
       enabledModules: ['web-builder', 'legal-cases'],
     }
+    let findWhere: unknown = null
     const payload = {
-      find: async () => ({
-        docs: [{ tenant: TENANT, status: 'active', scopes: ['web-builder'] }],
-      }),
+      find: async (args: { where?: unknown }) => {
+        findWhere = args.where
+        return {
+          docs: [{ tenant: TENANT, status: 'active', scopes: ['web-builder'] }],
+        }
+      },
       findByID: async () => tenant,
     }
     const req = {
-      user: { role: 'superadmin' },
+      user: { id: 'actor-1', role: 'superadmin' },
       headers: new Headers({ [IMPERSONATION_HEADER]: 'session-token' }),
       context: {},
       payload,
     } as never
 
-    const user = { role: 'superadmin', tenants: [] }
+    const user = { id: 'actor-1', role: 'superadmin', tenants: [] }
     const hydrated = await applyImpersonationToUser(user, req)
 
+    expect(JSON.stringify(findWhere)).toContain('actor-1')
     expect(hydrated.tenants).toEqual([{ tenant: TENANT, tenantRole: 'owner' }])
     expect(getTenantRole(hydrated, TENANT)).toBe('owner')
     expect(getTenantRole(user, TENANT)).toBeNull()
     expect(getUserServiceGrants(hydrated, 'web-builder', TENANT)).toHaveLength(1)
     expect(getUserServiceGrants(hydrated, 'legal-cases', TENANT)).toEqual([])
+    expect(impersonationAllowsControlPlane(user)).toBe(true)
+    expect(impersonationAllowsControlPlane(hydrated)).toBe(false)
+    expect(
+      impersonationAllowsControlPlane({
+        ...hydrated,
+        [IMPERSONATION_SCOPES_KEY]: ['platform'],
+      }),
+    ).toBe(true)
 
     const scopedReq = {
       user: hydrated,
@@ -326,6 +345,20 @@ describe('PaaS schema helpers', () => {
       expect(await read?.({ req: { user: null } })).toBe(false)
       expect(await read?.({ req: { user: { id: 'user-a' } } })).toBe(true)
     }
+  })
+
+  it('membatasi REST publik untuk produk dan cabang yang tidak ditampilkan', async () => {
+    const publicWhere = { showOnWebsite: { equals: true } }
+    const readWhere = async (config: typeof Products | typeof Branches, user: unknown) => {
+      const read = (config.access as { read?: unknown })?.read
+      expect(typeof read).toBe('function')
+      return (read as (args: { req: { user: unknown } }) => unknown)({ req: { user } })
+    }
+
+    expect(await readWhere(Products, null)).toEqual(publicWhere)
+    expect(await readWhere(Branches, null)).toEqual(publicWhere)
+    expect(await readWhere(Products, { id: 'user-a' })).toBe(true)
+    expect(await readWhere(Branches, { id: 'user-a' })).toBe(true)
   })
 
   it('menghormati entitlement white-label dengan fallback aman untuk data lama', () => {

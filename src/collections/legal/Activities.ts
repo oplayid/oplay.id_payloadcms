@@ -10,6 +10,7 @@ import {
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
 import { lockActivityRate } from '@/hooks/legal/lockActivityRate'
+import { legalActivityUserFilterOptions } from '@/lib/legal/relationshipFilters'
 
 // The generated types do not know about Phase 1/2 collection slugs yet.
 const mattersRelation = 'matters' as never
@@ -135,6 +136,7 @@ export const Activities: CollectionConfig = {
       type: 'relationship',
       relationTo: 'users',
       defaultValue: ({ req }) => req.user?.id as never,
+      filterOptions: legalActivityUserFilterOptions,
     },
     {
       name: 'date',

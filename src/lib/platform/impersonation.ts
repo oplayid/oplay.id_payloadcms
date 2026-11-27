@@ -23,8 +23,11 @@ export async function getActiveImpersonation(
   const token = readImpersonationToken(req.headers as never)
   if (!token) return null
 
+  const actorID = relationID((actor as { id?: unknown } | null)?.id ?? actor)
+  if (!actorID) return null
+
   req.context ??= {}
-  const cacheKey = `__oplayImpersonation:${token}`
+  const cacheKey = `__oplayImpersonation:${actorID}:${token}`
   if (Object.prototype.hasOwnProperty.call(req.context, cacheKey)) {
     return (req.context[cacheKey] as any | null) ?? null
   }
@@ -35,6 +38,7 @@ export async function getActiveImpersonation(
       where: {
         and: [
           { token: { equals: token } },
+          { actor: { equals: actorID } },
           { status: { equals: 'active' } },
           { expiresAt: { greater_than: new Date().toISOString() } },
         ],

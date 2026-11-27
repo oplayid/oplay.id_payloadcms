@@ -318,6 +318,21 @@ test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', as
   expect(legalAidRoles).not.toContain('direktur')
 })
 
+test('REST katalog anonim hanya menampilkan produk yang ditandai publik', async ({ request }) => {
+  const response = await request.get('/api/products?limit=20&depth=0', {
+    headers: { ...API_HEADERS, 'payload-tenant': fixtures.tenantIDs.all },
+  })
+  expect(response.status()).toBe(200)
+
+  const body = (await response.json()) as {
+    docs?: Array<{ slug?: string; showOnWebsite?: boolean }>
+  }
+  const slugs = (body.docs ?? []).map((doc) => String(doc.slug ?? ''))
+  expect(slugs).toContain('rbac-public-product-e2e')
+  expect(slugs).not.toContain('rbac-hidden-product-e2e')
+  expect(body.docs?.every((doc) => doc.showOnWebsite === true)).toBe(true)
+})
+
 test('impersonation hanya untuk superadmin dan memvalidasi input', async () => {
   for (const method of ['get', 'post', 'delete'] as const) {
     const response = await memberPage.request[method]('/api/platform/impersonation', {
@@ -439,8 +454,39 @@ test('sesi impersonasi mengikuti scope, diverifikasi, dan dicabut', async () => 
     nav(superadminPage).locator('a[href="/dashboard/collections/matters"]'),
   ).toBeVisible()
 
-  // Sesi baru dengan scope platform menggantikan cookie yang sengaja dibuat
-  // invalid di atas sekaligus membuka seluruh modul yang aktif.
+  // Sesi terbatas tidak boleh menerbitkan sesi platform baru (eskalasi scope).
+  const escalation = await superadminPage.request.post('/api/platform/impersonation', {
+    data: {
+      tenant: fixtures.tenantIDs.all,
+      reason: 'E2E eskalasi scope',
+      scopes: ['platform'],
+    },
+    headers: API_HEADERS,
+  })
+  expect(escalation.status()).toBe(403)
+
+  // Scope layanan tidak boleh menulis aset/struktur control plane lewat REST.
+  for (const slug of ['redirects', 'members', 'branches', 'media']) {
+    const write = await superadminPage.request.delete(`/api/${slug}/scope-escalation`, {
+      headers: API_HEADERS,
+    })
+    expect(write.status(), `${slug} write`).toBe(403)
+  }
+
+  // Pembacaan shared tetap dibatasi tenant impersonasi, bukan lintas tenant.
+  const crossTenant = await superadminPage.request.get(
+    `/api/branches?where[tenant][equals]=${fixtures.tenantIDs.branch}&limit=10&depth=0`,
+    { headers: API_HEADERS },
+  )
+  expect(crossTenant.status()).toBe(200)
+  expect((await crossTenant.json()).docs).toHaveLength(0)
+
+  // Cabut sesi terbatas, lalu mulai sesi platform dari identitas superadmin asli.
+  const scopedRevoke = await superadminPage.request.delete('/api/platform/impersonation', {
+    headers: API_HEADERS,
+  })
+  expect(scopedRevoke.status()).toBe(200)
+
   const platform = await startImpersonation({
     tenant: fixtures.tenantIDs.all,
     reason: 'E2E platform scope',

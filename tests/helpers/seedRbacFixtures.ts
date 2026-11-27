@@ -16,6 +16,8 @@ const TENANT_SLUGS = [
   'rbac-legal-aid-e2e',
 ] as const
 
+const PRODUCT_SLUGS = ['rbac-public-product-e2e', 'rbac-hidden-product-e2e'] as const
+
 const USER_EMAILS = [
   'rbac-superadmin-e2e@payloadcms.com',
   'rbac-superadmin-owner-e2e@payloadcms.com',
@@ -59,6 +61,11 @@ export async function cleanupRbacFixtures(): Promise<void> {
     overrideAccess: true,
   })
 
+  await payload.delete({
+    collection: 'products',
+    where: { slug: { in: [...PRODUCT_SLUGS] } },
+    overrideAccess: true,
+  })
   await payload.delete({
     collection: 'users',
     where: { email: { in: [...USER_EMAILS] } },
@@ -166,6 +173,22 @@ export async function seedRbacFixtures(): Promise<RbacFixtures> {
     depth: 0,
   })
   const branchID = asID(branchDoc.id)
+
+  for (const [index, showOnWebsite] of [true, false].entries()) {
+    await payload.create({
+      collection: 'products',
+      data: {
+        tenant: allID,
+        name: showOnWebsite ? 'Produk Publik E2E' : 'Produk Tersembunyi E2E',
+        slug: PRODUCT_SLUGS[index],
+        price: 1000 + index,
+        showOnWebsite,
+      } as never,
+      overrideAccess: true,
+      depth: 0,
+      disableTransaction: true,
+    })
+  }
 
   // filterOptions pada baris tenants[] mengikuti actor; tanpa actor semua role
   // dianggap tidak tersedia walaupun overrideAccess aktif. ID harus berupa

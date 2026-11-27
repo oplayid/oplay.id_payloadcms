@@ -13,12 +13,14 @@ export type CatalogProduct = {
   images?: unknown
 }
 
+type CategoryRef = string | { id?: string | number } | null
+
 type Props = {
   data?: {
     title?: string
     subtitle?: string
     limit?: number
-    category?: string
+    category?: CategoryRef
     onlyFeatured?: boolean
   }
   siteContext?: { tenantID?: string; locale?: string }
@@ -34,6 +36,12 @@ type ProductDoc = {
   stockStatus?: unknown
   whatsappNumber?: unknown
   images?: unknown
+}
+
+function categoryID(value: CategoryRef | undefined): string {
+  if (!value) return ''
+  if (typeof value === 'object') return value.id === undefined ? '' : String(value.id)
+  return String(value)
 }
 
 function waLink(numberRaw: string | null | undefined, productName: string): string {
@@ -58,6 +66,7 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
   const title = data?.title || 'Katalog Produk'
   const subtitle = data?.subtitle || 'Pilih produk dan hubungi kami via WhatsApp'
   const limit = typeof data?.limit === 'number' && data.limit > 0 ? Math.min(data.limit, 48) : 12
+  const selectedCategory = categoryID(data?.category)
 
   const [fetchedProducts, setFetchedProducts] = useState<CatalogProduct[]>([])
   const products = serverProducts ?? fetchedProducts
@@ -66,10 +75,10 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
       JSON.stringify({
         tenant: siteContext?.tenantID,
         limit,
-        category: data?.category || null,
+        category: selectedCategory || null,
         onlyFeatured: Boolean(data?.onlyFeatured),
       }),
-    [data?.category, data?.onlyFeatured, limit, siteContext?.tenantID],
+    [selectedCategory, data?.onlyFeatured, limit, siteContext?.tenantID],
   )
 
   useEffect(() => {
@@ -81,9 +90,10 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
       limit: String(limit),
       sort: '-updatedAt',
       'where[tenant][equals]': siteContext.tenantID,
+      'where[showOnWebsite][equals]': 'true',
     })
     if (data?.onlyFeatured) params.set('where[isFeatured][equals]', 'true')
-    if (data?.category) params.set('where[categories][contains]', data.category)
+    if (selectedCategory) params.set('where[category][equals]', selectedCategory)
 
     let active = true
     const controller = new AbortController()

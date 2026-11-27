@@ -5,20 +5,29 @@ import config from '@payload-config'
 import type { Tenant } from '@/payload-types'
 import CatalogGridBlockView, { type CatalogProduct } from './CatalogGridBlockView'
 
+type CategoryRef = string | { id?: string | number } | null
+
 type Props = {
   data?: {
     title?: string
     subtitle?: string
     limit?: number
-    category?: string
+    category?: CategoryRef
     onlyFeatured?: boolean
   }
   siteContext?: { tenantID?: string; tenant?: Tenant; locale?: string }
 }
 
+function categoryID(value: CategoryRef | undefined): string {
+  if (!value) return ''
+  if (typeof value === 'object') return value.id === undefined ? '' : String(value.id)
+  return String(value)
+}
+
 export default async function CatalogGridBlock({ data, siteContext }: Props) {
   const tenantID = siteContext?.tenantID
   const limit = typeof data?.limit === 'number' && data.limit > 0 ? Math.min(data.limit, 48) : 12
+  const selectedCategory = categoryID(data?.category)
 
   let products: CatalogProduct[] = []
 
@@ -29,7 +38,9 @@ export default async function CatalogGridBlock({ data, siteContext }: Props) {
         collection: 'products',
         where: {
           tenant: { equals: tenantID },
+          showOnWebsite: { equals: true },
           ...(data?.onlyFeatured ? { isFeatured: { equals: true } } : {}),
+          ...(selectedCategory ? { category: { equals: selectedCategory } } : {}),
         } as never,
         limit,
         overrideAccess: true,

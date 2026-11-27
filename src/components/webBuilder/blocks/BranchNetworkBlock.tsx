@@ -25,7 +25,7 @@ export default async function BranchNetworkBlock({ data, siteContext }: Props) {
       const payload = await getPayload({ config })
       const res = await payload.find({
         collection: 'branches',
-        where: { tenant: { equals: tenantID } },
+        where: { tenant: { equals: tenantID }, showOnWebsite: { equals: true } },
         limit,
         overrideAccess: true,
         sort: '-isMainBranch,name',

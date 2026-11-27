@@ -100,7 +100,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   {
     type: 'FAQHub',
     category: 'FAQ & Glossary',
-    variants: ['default'],
+    variants: ['default', 'list', 'bento'],
   },
   {
     type: 'TrustCompliance',

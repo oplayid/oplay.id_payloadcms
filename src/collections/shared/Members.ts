@@ -1,5 +1,5 @@
 import { APIError, type CollectionConfig } from 'payload'
-import { webEditorAccess } from '@/access'
+import { sharedAssetEditorAccess } from '@/access'
 import { branchField } from './branchField'
 import { publicWebReadWhere } from '@/lib/platform/publicRead'
 import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
@@ -76,10 +76,10 @@ export const Members: CollectionConfig = {
       const publicWhere = await publicWebReadWhere(req, 'members')
       return publicWhere || true
     },
-    create: webEditorAccess,
-    update: webEditorAccess,
-    delete: webEditorAccess,
-    readVersions: webEditorAccess,
+    create: sharedAssetEditorAccess,
+    update: sharedAssetEditorAccess,
+    delete: sharedAssetEditorAccess,
+    readVersions: sharedAssetEditorAccess,
   },
   hooks: {
     beforeValidate: [

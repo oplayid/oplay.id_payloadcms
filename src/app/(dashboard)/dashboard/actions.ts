@@ -82,6 +82,9 @@ export async function saveDocumentAction(
 
   const moduleError = unavailableModuleMessage(slug, enabledModules, user)
   if (moduleError) return { ok: false, error: moduleError }
+  if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) {
+    return { ok: false, error: 'Koleksi ini tidak tersedia untuk akun Anda.' }
+  }
 
   return saveDashboardDocument({
     payload,
@@ -119,6 +122,9 @@ export async function deleteDocumentsAction(
 
   const moduleError = unavailableModuleMessage(slug, enabledModules, user)
   if (moduleError) return { ok: false, error: moduleError }
+  if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) {
+    return { ok: false, error: 'Koleksi ini tidak tersedia untuk akun Anda.' }
+  }
 
   return deleteDashboardDocuments({
     payload,

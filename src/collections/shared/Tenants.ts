@@ -3,7 +3,6 @@ import { APIError, type CollectionConfig } from 'payload'
 import {
   isSuperAdmin,
   superAdminFieldOnly,
-  superAdminOnly,
   tenantScopeForUser,
   userHasTenantAccess,
 } from '@/access'
@@ -20,6 +19,7 @@ import { applyTemplateToTenant } from '@/lib/webbuilder/applyTemplate'
 import { withTransaction } from '@/lib/webbuilder/transactions'
 import { DEFAULT_ENTITLEMENTS, hasWhiteLabelFeature } from '@/lib/platform/entitlements'
 import { writeAuditLog } from '@/lib/platform/audit'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import {
   RESERVED_SLUGS,
   TENANT_SLUG_REGEX,
@@ -75,13 +75,19 @@ export const Tenants: CollectionConfig = {
     // membutuhkan akses REST ke daftar tenant.
     // Non-superadmin hanya boleh melihat/mengubah tenant miliknya sendiri.
     read: ({ req }) => tenantScopeForUser(req.user as User | null),
-    create: superAdminOnly,
-    delete: superAdminOnly,
+    create: ({ req }) =>
+      isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user),
+    delete: ({ req }) =>
+      isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user),
     // Branding tenant dikelola owner tenant; superadmin mengelola control plane
-    // tanpa harus menjadi anggota tenant. Modul/domain/platform tetap
-    // dilindungi field-level access superadmin.
-    update: ({ req }) =>
-      isSuperAdmin(req.user as User | null) || isRequestTenantOwner(req),
+    // tanpa harus menjadi anggota tenant. Scope impersonasi terbatas tidak
+    // boleh mewarisi owner buatan sesi untuk mengubah tenant.
+    update: ({ req }) => {
+      if (isSuperAdmin(req.user as User | null)) {
+        return impersonationAllowsControlPlane(req.user)
+      }
+      return isRequestTenantOwner(req)
+    },
   },
   endpoints: [
     {

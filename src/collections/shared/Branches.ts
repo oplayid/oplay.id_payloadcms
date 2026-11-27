@@ -1,5 +1,5 @@
 import { APIError, type CollectionConfig } from 'payload'
-import { webEditorAccess } from '@/access'
+import { sharedAssetEditorAccess } from '@/access'
 import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
 
 export const Branches: CollectionConfig = {
@@ -15,10 +15,12 @@ export const Branches: CollectionConfig = {
     description: 'Cabang/kantor tenant (mis. Kantor Pusat dan cabang wilayah).',
   },
   access: {
-    read: () => true,
-    create: webEditorAccess,
-    update: webEditorAccess,
-    delete: webEditorAccess,
+    // Frontend/server block memakai overrideAccess dengan filter eksplisit.
+    // REST publik tetap dibatasi pada cabang yang ditandai untuk website.
+    read: ({ req }) => (req.user ? true : { showOnWebsite: { equals: true } }),
+    create: sharedAssetEditorAccess,
+    update: sharedAssetEditorAccess,
+    delete: sharedAssetEditorAccess,
   },
   hooks: {
     beforeValidate: [
@@ -95,6 +97,15 @@ export const Branches: CollectionConfig = {
       name: 'phone',
       type: 'text',
       label: 'Telepon',
+    },
+    {
+      name: 'showOnWebsite',
+      type: 'checkbox',
+      defaultValue: true,
+      label: 'Tampilkan di website publik',
+      admin: {
+        description: 'Blok jaringan cabang publik hanya menampilkan cabang yang ditandai ini.',
+      },
     },
     {
       name: 'isMainBranch',

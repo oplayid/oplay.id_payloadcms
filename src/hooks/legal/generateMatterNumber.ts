@@ -1,4 +1,5 @@
 import type { CollectionBeforeChangeHook } from 'payload'
+import { withSequenceLock } from './numberSequence'
 
 const PREFIXES: Record<string, string> = {
   litigation: 'LIT',
@@ -28,14 +29,18 @@ export const generateMatterNumber: CollectionBeforeChangeHook = async ({
   const prefix = PREFIXES[String(data?.matterType ?? '')] ?? 'CORP'
   const year = new Date().getFullYear()
 
-  const result = await req.payload.count({
-    collection: 'matters',
-    where: { matterNumber: { like: `${prefix}/${year}/%` } },
-    req, // Keep user/locale context and any active transaction.
-  })
+  data.matterNumber = await withSequenceLock(`matter:${prefix}:${year}`, async () => {
+    const result = await req.payload.count({
+      collection: 'matters',
+      where: { matterNumber: { like: `${prefix}/${year}/%` } },
+      // Hitung seluruh dokumen, bukan hanya yang terlihat oleh actor scoped.
+      overrideAccess: true,
+      req, // Keep user/locale context and any active transaction.
+    })
 
-  const sequence = getTotal(result) + 1
-  data.matterNumber = `${prefix}/${year}/${String(sequence).padStart(3, '0')}`
+    const sequence = getTotal(result) + 1
+    return `${prefix}/${year}/${String(sequence).padStart(3, '0')}`
+  })
 
   return data
 }

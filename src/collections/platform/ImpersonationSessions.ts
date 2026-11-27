@@ -4,6 +4,7 @@ import { isSuperAdmin } from '@/access'
 import { SERVICE_MODULES } from '@/access/legal/roles'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 
 const IMPERSONATION_SCOPES = ['platform', ...SERVICE_MODULES] as const
 const MAX_LIFETIME_MS = 24 * 60 * 60 * 1000
@@ -23,8 +24,20 @@ export const ImpersonationSessions: CollectionConfig = {
   },
   access: {
     read: ({ req }) => isSuperAdmin(req.user),
-    create: ({ req }) => isSuperAdmin(req.user),
-    update: ({ req }) => isSuperAdmin(req.user),
+    create: ({ req }) => isSuperAdmin(req.user) && impersonationAllowsControlPlane(req.user),
+    update: async ({ req, id }) => {
+      if (!isSuperAdmin(req.user)) return false
+      if (!impersonationAllowsControlPlane(req.user)) return false
+      if (!id) return true
+      const doc = await req.payload.findByID({
+        collection: 'impersonation-sessions' as never,
+        id: String(id),
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      return relationID((doc as Record<string, unknown> | null)?.actor) === relationID(req.user?.id)
+    },
     delete: () => false,
   },
   hooks: {
@@ -36,6 +49,15 @@ export const ImpersonationSessions: CollectionConfig = {
         if (operation === 'create' && !next.token) next.token = randomUUID()
         if (!isSuperAdmin(req.user) && req.context?.skipImpersonationValidation !== true) {
           throw new APIError('Hanya superadmin yang dapat membuat sesi impersonasi.', 403)
+        }
+        if (operation === 'create') {
+          const actorID = relationID(req.user?.id)
+          const requestedActor = relationID(next.actor)
+          if (!actorID) throw new APIError('Sesi pengguna tidak ditemukan.', 401)
+          if (requestedActor && requestedActor !== actorID && req.context?.skipImpersonationValidation !== true) {
+            throw new APIError('Sesi impersonasi hanya dapat dibuat untuk diri sendiri.', 403)
+          }
+          next.actor = actorID
         }
         if (operation === 'create' && !relationID(next.tenant)) {
           throw new APIError('Tenant tujuan wajib dipilih.', 400)
@@ -114,6 +136,9 @@ export const ImpersonationSessions: CollectionConfig = {
       unique: true,
       index: true,
       admin: { readOnly: true },
+      // Token hanya dibutuhkan oleh endpoint impersonasi (Local API dengan
+      // overrideAccess). REST/admin/MCP tidak boleh mengembalikannya.
+      access: { read: () => false },
     },
     {
       name: 'reason',

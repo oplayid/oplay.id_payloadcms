@@ -6,6 +6,7 @@ import {
   hasRequestServiceRole,
   isRequestTenantOwner,
 } from '@/access/legal/roles'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 
 /**
  * Superadmin ditentukan HANYA oleh field `role` (tersimpan di JWT).
@@ -37,7 +38,8 @@ export function userHasTenantAccess(
   return getUserTenantIDs(user).includes(tenantID)
 }
 
-export const superAdminOnly: Access = ({ req }) => isSuperAdmin(req.user as User | null)
+export const superAdminOnly: Access = ({ req }) =>
+  isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user)
 
 /**
  * Query pembatas dokumen tenant: superadmin melihat semua, user biasa hanya
@@ -86,8 +88,17 @@ export const authenticated: Access = ({ req }) => Boolean(req.user)
 export const webEditorAccess: Access = ({ req }) =>
   hasRequestServiceRole(req, 'web-builder', 'editor')
 
+/**
+ * Aset shared dipakai lintas core. Sesi impersonasi dengan scope layanan boleh
+ * membacanya, tetapi tidak boleh mengubahnya lewat REST/admin/dashboard.
+ */
+export const sharedAssetEditorAccess: Access = ({ req }) =>
+  impersonationAllowsControlPlane(req.user) &&
+  hasRequestServiceRole(req, 'web-builder', 'editor')
+
 /** Konfigurasi tenant (identitas/redirect) hanya untuk superadmin/owner tenant. */
-export const webOwnerAccess: Access = ({ req }) => isRequestTenantOwner(req)
+export const webOwnerAccess: Access = ({ req }) =>
+  impersonationAllowsControlPlane(req.user) && isRequestTenantOwner(req)
 
 /** E-Commerce punya satu role layanan: `marketing`, termasuk inquiry. */
 export const catalogEditorAccess: Access = ({ req }) =>

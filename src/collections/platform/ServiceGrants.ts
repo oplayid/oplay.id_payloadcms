@@ -16,6 +16,7 @@ import {
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
 import { syncMembershipsToUser } from '@/lib/platform/membershipMirror'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 
 const grantReadWhere = (user: any): true | false | Where => {
   if (!user) return false
@@ -45,8 +46,8 @@ const grantReadWhere = (user: any): true | false | Where => {
 
 const canManageGrant: Access = async ({ req, id }) => {
   if (!req.user) return false
-  if (isSuperAdmin(req.user)) return true
-  if (!id) return isSuperAdmin(req.user) || isRequestTenantManager(req)
+  if (isSuperAdmin(req.user)) return impersonationAllowsControlPlane(req.user)
+  if (!id) return isRequestTenantManager(req)
 
   const doc = await req.payload.findByID({
     collection: 'service-grants',
@@ -72,7 +73,11 @@ export const ServiceGrants: CollectionConfig = {
   },
   access: {
     read: ({ req }) => grantReadWhere(req.user),
-    create: ({ req }) => Boolean(req.user) && (isSuperAdmin(req.user) || isRequestTenantManager(req)),
+    create: ({ req }) =>
+      Boolean(req.user) &&
+      (isSuperAdmin(req.user)
+        ? impersonationAllowsControlPlane(req.user)
+        : isRequestTenantManager(req)),
     update: canManageGrant,
     delete: canManageGrant,
   },

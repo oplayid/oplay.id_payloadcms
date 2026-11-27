@@ -1,4 +1,5 @@
-import { getPayload } from 'payload'
+import { randomUUID } from 'node:crypto'
+import { getPayload, type PayloadRequest } from 'payload'
 import config from '@payload-config'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -8,6 +9,7 @@ import { clientIPFromHeaders } from '@/lib/webbuilder/rateLimit'
 import {
   IMPERSONATION_COOKIE,
   IMPERSONATION_HEADER,
+  impersonationAllowsControlPlane,
 } from '@/lib/platform/impersonationTokens'
 import { relationID } from '@/lib/platform/ids'
 
@@ -42,6 +44,23 @@ async function requireSuperadmin() {
   return user
 }
 
+/**
+ * Local API menerima request asli agar audit memakai IP/user-agent
+ * browser, bukan nilai null dari request sintetis.
+ */
+function payloadRequest(
+  payload: Awaited<ReturnType<typeof getPayload>>,
+  request: NextRequest,
+  user: unknown,
+): PayloadRequest {
+  return {
+    payload,
+    user,
+    headers: request.headers,
+    context: {},
+  } as unknown as PayloadRequest
+}
+
 export async function GET(request: NextRequest) {
   const user = await requireSuperadmin()
   if (!user) return error('Akses hanya untuk superadmin.', 403)
@@ -55,6 +74,7 @@ export async function GET(request: NextRequest) {
     where: {
       and: [
         { token: { equals: token } },
+        { actor: { equals: String(user.id) } },
         { status: { equals: 'active' } },
         { expiresAt: { greater_than: new Date().toISOString() } },
       ],
@@ -62,6 +82,7 @@ export async function GET(request: NextRequest) {
     limit: 1,
     depth: 0,
     overrideAccess: true,
+    req: payloadRequest(payload, request, user),
   })
   const doc = result.docs[0] as Record<string, unknown> | undefined
   if (!doc) return NextResponse.json({ session: null })
@@ -72,6 +93,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const user = await requireSuperadmin()
   if (!user) return error('Akses hanya untuk superadmin.', 403)
+  if (!impersonationAllowsControlPlane(user)) {
+    return error('Sesi impersonasi terbatas tidak dapat membuat sesi baru.', 403)
+  }
 
   let body: Record<string, unknown>
   try {
@@ -98,11 +122,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const payload = await getPayload({ config })
+    const localReq = payloadRequest(payload, request, user)
+    const token = randomUUID()
     await payload.findByID({
       collection: 'tenants' as never,
       id: tenant,
       depth: 0,
       overrideAccess: true,
+      req: localReq,
     })
 
     const doc = (await payload.create({
@@ -110,6 +137,7 @@ export async function POST(request: NextRequest) {
       data: {
         actor: String(user.id),
         tenant,
+        token,
         reason,
         scopes: scopes.length > 0 ? scopes : ['platform'],
         status: 'active',
@@ -119,6 +147,7 @@ export async function POST(request: NextRequest) {
       } as never,
       overrideAccess: true,
       user: user as never,
+      req: localReq,
     })) as unknown as Record<string, unknown>
 
     // Token hanya dikirim lewat cookie httpOnly; jangan mengembalikannya di
@@ -130,7 +159,7 @@ export async function POST(request: NextRequest) {
       path: '/',
       maxAge: Math.floor(lifetime * 60),
     }
-    response.cookies.set(IMPERSONATION_COOKIE, String(doc.token), {
+    response.cookies.set(IMPERSONATION_COOKIE, token, {
       ...cookieOptions,
       httpOnly: true,
     })
@@ -155,12 +184,20 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const payload = await getPayload({ config })
+    const localReq = payloadRequest(payload, request, user)
     const result = await payload.find({
       collection: 'impersonation-sessions' as never,
-      where: { and: [{ token: { equals: token } }, { status: { equals: 'active' } }] } as never,
+      where: {
+        and: [
+          { token: { equals: token } },
+          { actor: { equals: String(user.id) } },
+          { status: { equals: 'active' } },
+        ],
+      } as never,
       limit: 1,
       depth: 0,
       overrideAccess: true,
+      req: localReq,
     })
     const doc = result.docs[0] as Record<string, unknown> | undefined
     if (!doc) {
@@ -180,6 +217,7 @@ export async function DELETE(request: NextRequest) {
       } as never,
       overrideAccess: true,
       user: user as never,
+      req: localReq,
     })
 
     const response = NextResponse.json({ revoked: true })

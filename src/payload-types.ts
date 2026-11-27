@@ -635,6 +635,10 @@ export interface Branch {
   address?: string | null;
   city?: string | null;
   phone?: string | null;
+  /**
+   * Blok jaringan cabang publik hanya menampilkan cabang yang ditandai ini.
+   */
+  showOnWebsite?: boolean | null;
   isMainBranch?: boolean | null;
   updatedAt: string;
   createdAt: string;
@@ -777,6 +781,10 @@ export interface Page {
             title?: string | null;
             subtitle?: string | null;
             limit?: number | null;
+            /**
+             * Batasi katalog ke satu kategori produk.
+             */
+            category?: (string | null) | ProductCategory;
             onlyFeatured?: boolean | null;
             id?: string | null;
             blockName?: string | null;
@@ -1937,6 +1945,25 @@ export interface Theme {
   createdAt: string;
 }
 /**
+ * Kategori untuk katalog produk UMKM.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "product-categories".
+ */
+export interface ProductCategory {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  name: string;
+  slug: string;
+  image?: (string | null) | Media;
+  /**
+   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   */
+  branch?: (string | null) | Branch;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * Profil anggota/staf/advokat (shared). Tampil di URL /anggota/<slug> jika aktif di website; dipakai juga untuk relasi penugasan Legal.
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2520,6 +2547,10 @@ export interface Template {
                   title?: string | null;
                   subtitle?: string | null;
                   limit?: number | null;
+                  /**
+                   * Batasi katalog ke satu kategori produk.
+                   */
+                  category?: (string | null) | ProductCategory;
                   onlyFeatured?: boolean | null;
                   id?: string | null;
                   blockName?: string | null;
@@ -4048,25 +4079,6 @@ export interface RetainerTransaction {
   createdAt: string;
 }
 /**
- * Kategori untuk katalog produk UMKM.
- *
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "product-categories".
- */
-export interface ProductCategory {
-  id: string;
-  tenant?: (string | null) | Tenant;
-  name: string;
-  slug: string;
-  image?: (string | null) | Media;
-  /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
-   */
-  branch?: (string | null) | Branch;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
  * Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).
  *
  * This interface was referenced by `Config`'s JSON-Schema
@@ -4097,6 +4109,10 @@ export interface Product {
    */
   whatsappNumber?: string | null;
   isFeatured?: boolean | null;
+  /**
+   * Blok katalog publik hanya menampilkan produk yang ditandai ini.
+   */
+  showOnWebsite?: boolean | null;
   /**
    * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
    */
@@ -5093,6 +5109,7 @@ export interface BranchesSelect<T extends boolean = true> {
   address?: T;
   city?: T;
   phone?: T;
+  showOnWebsite?: T;
   isMainBranch?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -5285,6 +5302,7 @@ export interface PagesSelect<T extends boolean = true> {
               title?: T;
               subtitle?: T;
               limit?: T;
+              category?: T;
               onlyFeatured?: T;
               id?: T;
               blockName?: T;
@@ -6408,6 +6426,7 @@ export interface TemplatesSelect<T extends boolean = true> {
                     title?: T;
                     subtitle?: T;
                     limit?: T;
+                    category?: T;
                     onlyFeatured?: T;
                     id?: T;
                     blockName?: T;
@@ -7669,6 +7688,7 @@ export interface ProductsSelect<T extends boolean = true> {
   stockStatus?: T;
   whatsappNumber?: T;
   isFeatured?: T;
+  showOnWebsite?: T;
   branch?: T;
   updatedAt?: T;
   createdAt?: T;

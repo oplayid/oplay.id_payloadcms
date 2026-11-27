@@ -54,6 +54,7 @@ export default function BranchNetworkBlockView({ data, siteContext, branches: se
       limit: String(limit),
       sort: '-isMainBranch,name',
       'where[tenant][equals]': siteContext.tenantID,
+      'where[showOnWebsite][equals]': 'true',
     })
 
     let active = true

@@ -172,7 +172,7 @@ export const COMPONENT_REGISTRY: ComponentDefinition[] = [
     type: 'FAQHub',
     category: 'FAQ & Glossary',
     component: FAQHubBlock,
-    variants: ['default'],
+    variants: ['default', 'list', 'bento'],
   },
   {
     type: 'TrustCompliance',

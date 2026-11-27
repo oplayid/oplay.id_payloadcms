@@ -1,11 +1,15 @@
-import { type CollectionConfig } from 'payload'
+import { type Access, type CollectionConfig } from 'payload'
 import type { User } from '@/payload-types'
 import {
   getUserTenantIDs,
   isSuperAdmin,
-  tenantContentScope,
   webEditorAccess,
 } from '@/access'
+import {
+  getRequestBranchID,
+  getRequestTenantID,
+  getUserServiceGrants,
+} from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
 import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
 import {
@@ -14,6 +18,33 @@ import {
   INVITATION_CODE_LENGTH,
 } from '@/lib/webbuilder/invitationLink'
 import { guestImportEndpoint } from '@/endpoints/guestsImport'
+
+/**
+ * Data tamu bersifat pribadi. Pembacaan hanya untuk editor Web Builder pada
+ * tenant aktif; editor bercabang hanya melihat tamu cabang yang dipilih.
+ */
+const guestReadAccess: Access = async ({ req }) => {
+  if (!req.user) return false
+
+  const tenantID = getRequestTenantID(req)
+  const grants = getUserServiceGrants(req.user, 'web-builder', tenantID ?? undefined)
+  const isEditor = (grant: { role?: unknown }) => grant.role === 'editor'
+
+  if (grants.some((grant) => isEditor(grant) && grant.scope === 'tenant')) return true
+
+  const branchID = getRequestBranchID(req)
+  if (
+    branchID &&
+    grants.some(
+      (grant) =>
+        isEditor(grant) && grant.scope === 'branch' && grant.branchID === String(branchID),
+    )
+  ) {
+    return { branch: { equals: String(branchID) } }
+  }
+
+  return false
+}
 
 /**
  * Tamu undangan.
@@ -56,8 +87,8 @@ export const Guests: CollectionConfig = {
     },
   },
   access: {
-    // Tidak ada pembacaan publik: hanya user login dari tenant terkait.
-    read: tenantContentScope,
+    // Tidak ada pembacaan publik; bukan semua anggota tenant boleh melihat PII tamu.
+    read: guestReadAccess,
     create: webEditorAccess,
     update: webEditorAccess,
     delete: webEditorAccess,

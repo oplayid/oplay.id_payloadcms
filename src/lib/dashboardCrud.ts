@@ -671,7 +671,12 @@ export async function getDashboardRelationshipOptions({
       label: String(doc?.[titleField] ?? doc?.id ?? ''),
     }))
   } catch (error) {
-    console.error(`[dashboard] gagal memuat opsi relasi ${relationTo}:`, error)
+    // Akses ditolak adalah hasil normal untuk peran yang tidak boleh membaca
+    // koleksi relasi; opsi tetap kosong tanpa mencatat error produksi.
+    const status = (error as { status?: unknown } | null)?.status
+    if (status !== 403) {
+      console.error(`[dashboard] gagal memuat opsi relasi ${relationTo}:`, error)
+    }
     return []
   }
 }

@@ -20,6 +20,35 @@ export function impersonationAllowsModule(user: unknown, module: string): boolea
   return scopes.includes('platform') || scopes.includes(module)
 }
 
+/**
+ * Perubahan struktur platform (tenant, akun, keanggotaan, grant, aset shared)
+ * hanya boleh dilakukan oleh superadmin yang tidak sedang memakai sesi
+ * impersonasi terbatas. Scope layanan tidak boleh menjadi eskalasi control plane.
+ */
+export function impersonationAllowsControlPlane(user: unknown): boolean {
+  const scopes = getImpersonationScopes(user)
+  return scopes === null || scopes.includes('platform')
+}
+
+/**
+ * Koleksi lintas-core yang bukan dokumen layanan biasa. Sesi impersonasi
+ * terbatas hanya boleh membacanya dalam scope tenant, tidak mengubahnya.
+ */
+export const CONTROL_PLANE_SLUGS = new Set([
+  'users',
+  'tenants',
+  'templates',
+  'themes',
+  'members',
+  'branches',
+  'media',
+  'redirects',
+])
+
+export function isControlPlaneSlug(slug: string): boolean {
+  return CONTROL_PLANE_SLUGS.has(slug)
+}
+
 type HeaderReader = {
   get?: (name: string) => string | null
   cookie?: string

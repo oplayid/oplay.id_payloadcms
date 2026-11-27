@@ -13,6 +13,7 @@ import {
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
 import { getTenantLimit } from '@/lib/platform/entitlements'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import { syncMembershipsToUser } from '@/lib/platform/membershipMirror'
 
 const membershipReadWhere = (user: any): true | false | Where => {
@@ -43,8 +44,8 @@ const membershipReadWhere = (user: any): true | false | Where => {
 
 const canManageMembership: Access = async ({ req, id }) => {
   if (!req.user) return false
-  if (isSuperAdmin(req.user)) return true
-  if (!id) return isSuperAdmin(req.user) || isRequestTenantManager(req)
+  if (isSuperAdmin(req.user)) return impersonationAllowsControlPlane(req.user)
+  if (!id) return isRequestTenantManager(req)
 
   const doc = await req.payload.findByID({
     collection: 'tenant-memberships',
@@ -70,7 +71,11 @@ export const TenantMemberships: CollectionConfig = {
   },
   access: {
     read: ({ req }) => membershipReadWhere(req.user),
-    create: ({ req }) => Boolean(req.user) && (isSuperAdmin(req.user) || isRequestTenantManager(req)),
+    create: ({ req }) =>
+      Boolean(req.user) &&
+      (isSuperAdmin(req.user)
+        ? impersonationAllowsControlPlane(req.user)
+        : isRequestTenantManager(req)),
     update: canManageMembership,
     delete: canManageMembership,
   },

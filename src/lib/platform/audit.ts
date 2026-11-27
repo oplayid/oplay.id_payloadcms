@@ -16,6 +16,49 @@ export type AuditAction =
   | 'impersonation.start'
   | 'impersonation.revoke'
 
+const REDACTED = '[REDACTED]'
+const SENSITIVE_KEY_PARTS = [
+  'password',
+  'passwd',
+  'secret',
+  'token',
+  'apikey',
+  'privatekey',
+  'credential',
+  'authorization',
+  'cookie',
+  'session',
+  'salt',
+  'hash',
+  'otp',
+  'mfa',
+]
+
+/** Audit log boleh dibaca superadmin, tetapi tetap jangan menyimpan rahasia. */
+export function redactForAudit(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined || typeof value !== 'object') return value
+  if (depth > 8) return '[TRUNCATED]'
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactForAudit(item, depth + 1))
+  }
+
+  const output: Record<string, unknown> = {}
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const sensitive =
+      normalized === 'hash' ||
+      SENSITIVE_KEY_PARTS.some((part) => normalized.includes(part))
+    output[key] = sensitive ? REDACTED : redactForAudit(nested, depth + 1)
+  }
+  return output
+}
+
+function auditJSON(value: unknown): string | null {
+  if (value === undefined) return null
+  return JSON.stringify(redactForAudit(value)) ?? null
+}
+
 export type AuditInput = {
   action: AuditAction
   tenant?: unknown
@@ -54,8 +97,8 @@ export async function writeAuditLog({
         tenant: relationID(tenant) ?? undefined,
         targetCollection: targetCollection ?? null,
         targetID: relationID(targetID),
-        before: before === undefined ? null : JSON.stringify(before) ?? null,
-        after: after === undefined ? null : JSON.stringify(after) ?? null,
+        before: auditJSON(before),
+        after: auditJSON(after),
         ip,
         userAgent: headers?.get?.('user-agent') || null,
       } as never,

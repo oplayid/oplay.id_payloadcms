@@ -20,13 +20,18 @@ export function GET() {
     emailDriver = 'invalid'
   }
 
+  const healthy = emailDriver !== 'invalid'
+
   return NextResponse.json(
     {
-      status: 'ok',
+      status: healthy ? 'ok' : 'degraded',
       version: process.env.APP_VERSION || '1.0.0',
       emailDriver,
       timestamp: new Date().toISOString(),
     },
-    { headers: { 'Cache-Control': 'no-store' } },
+    {
+      status: healthy ? 200 : 503,
+      headers: { 'Cache-Control': 'no-store' },
+    },
   )
 }

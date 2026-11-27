@@ -15,7 +15,7 @@ test.describe('Admin Panel — superadmin only', () => {
   let memberPage: Page
 
   test.beforeAll(async ({ browser }, testInfo) => {
-    testInfo.setTimeout(120_000)
+    testInfo.setTimeout(180_000)
     await seedTestUser(superadminUser)
     await seedTestUser(memberUser)
 

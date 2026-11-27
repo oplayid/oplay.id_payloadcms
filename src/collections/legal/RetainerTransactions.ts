@@ -11,6 +11,7 @@ import {
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
 import { updateRetainerBalance, updateRetainerBalanceAfterDelete } from '@/hooks/legal/updateRetainerBalance'
+import { legalMatterFilterOptions } from '@/lib/legal/relationshipFilters'
 import type { CollectionConfig, CollectionSlug, PayloadRequest } from 'payload'
 
 const slug = (value: string): CollectionSlug => value as CollectionSlug
@@ -110,6 +111,7 @@ export const RetainerTransactions: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('matters'),
       required: true,
+      filterOptions: legalMatterFilterOptions,
     },
     {
       name: 'client',

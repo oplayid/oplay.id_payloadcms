@@ -2,6 +2,7 @@ import 'server-only'
 
 import { isSuperAdmin } from '@/access'
 import { hasServiceRoleForTenant, isTenantOwner } from '@/access/legal/roles'
+import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import {
   deriveFormFields,
   findDashboardDocumentByID,
@@ -61,6 +62,7 @@ const DOMAIN_CONFIG_SLUGS = new Set<WebDashSlug>(['redirects', 'tenants'])
 function bypassesWebServiceRole(slug: WebDashSlug, user: unknown): boolean {
   return (
     isSuperAdmin(user) &&
+    impersonationAllowsControlPlane(user) &&
     (GLOBAL_CONFIG_SLUGS.has(slug) || DOMAIN_CONFIG_SLUGS.has(slug))
   )
 }

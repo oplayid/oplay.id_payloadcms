@@ -26,8 +26,10 @@ import {
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
 import { deriveFormFields, scopeWhere } from '@/lib/dashboardCrud'
 import { getVisibleNavGroups } from '@/lib/legal/dashboard'
+import { IMPERSONATION_SCOPES_KEY } from '@/lib/platform/impersonationTokens'
 import {
   canCreate,
+  canDelete,
   canEdit,
   isSlugVisible,
 } from '@/app/(dashboard)/dashboard/unified-collection-meta'
@@ -120,6 +122,34 @@ describe('unified dashboard hierarchy', () => {
     expect(isSlugVisible('catalog-inquiries', allModules, platformOwner, TENANT)).toBe(true)
     expect(isSlugVisible('matters', allModules, platformOwner, TENANT)).toBe(true)
     expect(isSlugVisible('redirects', ['web-builder'], platformOwner, TENANT)).toBe(true)
+  })
+
+  it('keeps scoped impersonation out of shared control-plane writes', () => {
+    const scoped = (scopes: string[]) => ({
+      role: 'superadmin',
+      tenants: [{ tenant: TENANT, tenantRole: 'owner' }],
+      [IMPERSONATION_SCOPES_KEY]: scopes,
+    })
+    const legalScope = scoped(['legal-cases'])
+    const webScope = scoped(['web-builder'])
+    const modules = ['web-builder', 'legal-cases']
+
+    expect(isSlugVisible('redirects', modules, legalScope, TENANT)).toBe(false)
+    expect(isSlugVisible('redirects', modules, webScope, TENANT)).toBe(true)
+    expect(canCreate('redirects', legalScope, TENANT)).toBe(false)
+    expect(canCreate('users', legalScope, TENANT)).toBe(false)
+    expect(canEdit('tenants', legalScope, TENANT)).toBe(false)
+    expect(canEdit('members', legalScope, TENANT)).toBe(false)
+    expect(canDelete('branches', legalScope, TENANT)).toBe(false)
+    expect(canEdit('media', legalScope, TENANT)).toBe(false)
+    expect(canCreate('pages', legalScope, TENANT)).toBe(false)
+    expect(canCreate('matters', legalScope, TENANT)).toBe(true)
+
+    expect(canCreate('pages', webScope, TENANT)).toBe(true)
+    expect(canEdit('members', webScope, TENANT)).toBe(false)
+    expect(canEdit('branches', webScope, TENANT)).toBe(false)
+    expect(canCreate('media', webScope, TENANT)).toBe(false)
+    expect(canEdit('redirects', webScope, TENANT)).toBe(false)
   })
 
   it('keeps module gating for tenant roles', () => {

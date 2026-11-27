@@ -8,6 +8,10 @@ import {
   type DashboardTenantContext,
 } from '@/lib/dashboardCrud'
 import { isSuperAdmin } from '@/access/legal/roles'
+import {
+  impersonationAllowsControlPlane,
+  isControlPlaneSlug,
+} from '@/lib/platform/impersonationTokens'
 import { getPayloadClient } from '@/lib/legal/auth'
 import {
   canCreate as ecomCanCreate,
@@ -112,6 +116,22 @@ const MODULE_SLUGS: Record<TenantModule, readonly string[]> = {
   'ecommerce-catalog': ECOM_DASH_SLUGS,
 }
 
+/** Menu dan server action memakai satu aturan yang sama. */
+export const CONTROL_PLANE_SLUGS = new Set<UnifiedSlug>(['tenants', 'templates', 'themes'])
+
+function scopedControlPlaneAllowed(
+  slug: UnifiedSlug,
+  user: unknown,
+  action: 'read' | 'write',
+): boolean {
+  const restricted =
+    slug === 'users' ||
+    CONTROL_PLANE_SLUGS.has(slug) ||
+    (action === 'write' && isControlPlaneSlug(slug))
+  if (!restricted) return true
+  return !isSuperAdmin(user) || impersonationAllowsControlPlane(user)
+}
+
 export function moduleForSlug(slug: UnifiedSlug): TenantModule {
   for (const moduleKey of TENANT_MODULES) {
     if ((MODULE_SLUGS[moduleKey] as readonly string[]).includes(slug)) return moduleKey
@@ -185,6 +205,7 @@ export function canView(
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
+  if (!scopedControlPlaneAllowed(slug, user, 'read')) return false
   if (isLegalSlug(slug)) return legalCanView(slug, user, tenantID, branchID)
   if (isWebSlug(slug)) return webCanView(slug, user, tenantID, branchID)
   if (isEcomSlug(slug)) return ecomCanView(slug, user, tenantID, branchID)
@@ -197,6 +218,7 @@ export function canCreate(
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
+  if (!scopedControlPlaneAllowed(slug, user, 'write')) return false
   if (isLegalSlug(slug)) return legalCanCreate(slug, user, tenantID, branchID)
   if (isWebSlug(slug)) return webCanCreate(slug, user, tenantID, branchID)
   if (isEcomSlug(slug)) return ecomCanCreate(slug, user, tenantID, branchID)
@@ -209,6 +231,7 @@ export function canDelete(
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
+  if (!scopedControlPlaneAllowed(slug, user, 'write')) return false
   if (isLegalSlug(slug)) return legalCanDelete(slug, user, tenantID, branchID)
   if (isWebSlug(slug)) return webCanDelete(slug, user, tenantID, branchID)
   if (isEcomSlug(slug)) return ecomCanDelete(slug, user, tenantID, branchID)
@@ -221,14 +244,12 @@ export function canEdit(
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
+  if (!scopedControlPlaneAllowed(slug, user, 'write')) return false
   if (isLegalSlug(slug)) return legalCanEdit(slug, user, tenantID, branchID)
   if (isWebSlug(slug)) return webCanEdit(slug, user, tenantID, branchID)
   if (isEcomSlug(slug)) return ecomCanEdit(slug, user, tenantID, branchID)
   return false
 }
-
-/** Menu dan server action memakai satu aturan yang sama. */
-export const CONTROL_PLANE_SLUGS = new Set<UnifiedSlug>(['tenants', 'templates', 'themes'])
 
 export function isSlugVisible(
   slug: UnifiedSlug,

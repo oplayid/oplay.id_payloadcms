@@ -1,6 +1,7 @@
 import { APIError, type PayloadRequest, type Where } from 'payload'
 import type { User } from '@/payload-types'
 import { userHasTenantAccess } from '@/access'
+import { getRequestBranchID, getUserServiceGrants } from '@/access/legal/roles'
 import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
 import { withTransaction } from '@/lib/webbuilder/transactions'
 import {
@@ -170,6 +171,22 @@ export async function guestImportEndpoint(req: PayloadRequest): Promise<Response
     throw new APIError('Anda tidak punya akses ke acara ini.', 403)
   }
 
+  const grants = getUserServiceGrants(req.user, 'web-builder', tenantID)
+  const isEditor = (grant: { role?: unknown }) => grant.role === 'editor'
+  const branchID = getRequestBranchID(req)
+  const canImport =
+    grants.some((grant) => isEditor(grant) && grant.scope === 'tenant') ||
+    Boolean(
+      branchID &&
+        grants.some(
+          (grant) =>
+            isEditor(grant) && grant.scope === 'branch' && grant.branchID === String(branchID),
+        ),
+    )
+  if (!canImport) {
+    throw new APIError('Impor tamu hanya untuk editor Web Builder.', 403)
+  }
+
   if (!dryRun && !allowImportWrite(req.user as unknown as User)) {
     throw new APIError('Terlalu banyak permintaan impor. Tunggu satu menit lalu coba lagi.', 429)
   }
@@ -270,8 +287,6 @@ export async function guestImportEndpoint(req: PayloadRequest): Promise<Response
           status: 'duplicate',
           id: item.existing.id,
           name: item.existing.name || item.data.name,
-          linkSlug: item.existing.linkSlug || undefined,
-          invitationCode: item.existing.invitationCode || undefined,
         }
       }
       return { line: item.line, status: 'new', name: item.data.name }

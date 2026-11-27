@@ -1,4 +1,5 @@
 import type { CollectionAfterChangeHook, CollectionBeforeChangeHook, CollectionSlug } from 'payload'
+import { withSequenceLock } from './numberSequence'
 
 const ACTIVITIES_SLUG = 'activities' as CollectionSlug
 const EXPENSES_SLUG = 'expenses' as CollectionSlug
@@ -48,13 +49,17 @@ const toNumber = (value: unknown): number => {
 export const generateInvoiceNumber: CollectionBeforeChangeHook = async ({ data, operation, req }) => {
   if (operation === 'create' && !data?.invoiceNumber) {
     const year = new Date().getFullYear()
-    const { totalDocs } = await req.payload.count({
-      collection: INVOICES_SLUG,
-      where: { invoiceNumber: { like: `INV/${year}/%` } },
-      req,
-    })
+    data.invoiceNumber = await withSequenceLock(`invoice:${year}`, async () => {
+      const { totalDocs } = await req.payload.count({
+        collection: INVOICES_SLUG,
+        where: { invoiceNumber: { like: `INV/${year}/%` } },
+        // Nomor harus unik secara global, terlepas dari scope pembuatnya.
+        overrideAccess: true,
+        req,
+      })
 
-    data.invoiceNumber = `INV/${year}/${String(totalDocs + 1).padStart(4, '0')}`
+      return `INV/${year}/${String(totalDocs + 1).padStart(4, '0')}`
+    })
   }
 
   return data
@@ -76,6 +81,7 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
       where: { id: { in: activityIds } },
       limit: 1000,
       depth: 0,
+      overrideAccess: true,
       req,
     })
 
@@ -97,6 +103,7 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
       where: { id: { in: expenseIds } },
       limit: 1000,
       depth: 0,
+      overrideAccess: true,
       req,
     })
 
@@ -151,6 +158,7 @@ export const syncBillingStatus: CollectionAfterChangeHook = async ({ doc, req, c
       collection: ACTIVITIES_SLUG,
       where: { id: { in: activityIds } },
       data: { billingStatus: activityStatus } as never,
+      overrideAccess: true,
       req,
       context: { skipBillingSync: true },
     })
@@ -161,6 +169,7 @@ export const syncBillingStatus: CollectionAfterChangeHook = async ({ doc, req, c
       collection: EXPENSES_SLUG,
       where: { id: { in: expenseIds } },
       data: { billingStatus: expenseStatus } as never,
+      overrideAccess: true,
       req,
       context: { skipBillingSync: true },
     })

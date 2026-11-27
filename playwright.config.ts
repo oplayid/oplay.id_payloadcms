@@ -15,6 +15,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
+  /* Dev server + seed bersama membuat test lebih lama dari default 30 detik. */
+  timeout: 180_000,
+  expect: { timeout: 15_000 },
   /* Semua spesifikasi memakai database yang sama, jadi jalankan serial. */
   workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
@@ -42,5 +45,6 @@ export default defineConfig({
     // Gunakan endpoint yang benar-benar 200; `/` bisa 404 saat tenant root
     // belum punya halaman, sehingga Playwright salah mengira server mati.
     url: 'http://localhost:3000/api/health',
+    timeout: 180_000,
   },
 })
