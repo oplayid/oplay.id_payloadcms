@@ -144,8 +144,10 @@ const SYSTEM_FIELDS = new Set([
   'hash',
   'resetPasswordToken',
   'resetPasswordExpiration',
+  'resetPasswordRequestedAt',
   'loginAttempts',
   'lockUntil',
+  'sessions',
   'verified',
   'verify',
 ])
@@ -173,7 +175,7 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
   const result: DashboardFieldView[] = []
 
   for (const field of fields ?? []) {
-    if (!field || field.hidden || field.admin?.hidden) continue
+    if (!field || field.hidden || field.admin?.hidden || field.admin?.disabled) continue
 
     // row / collapsible / tabs tidak punya nama data, hanya wadah field.
     if (!field.name && Array.isArray(field.fields)) {
@@ -281,8 +283,9 @@ export function deriveFormFields(
   }
 
   if (slug === 'users' && options.includePassword) {
-    fields.unshift(
-      {
+    const synthetic: DashboardFieldView[] = []
+    if (!fields.some((field) => field.name === 'password')) {
+      synthetic.push({
         name: 'password',
         label: 'Kata Sandi',
         type: 'password',
@@ -290,19 +293,32 @@ export function deriveFormFields(
         readOnly: false,
         description: 'Minimal 8 karakter.',
         system: false,
-      },
-      {
+      })
+    }
+    // Koleksi auth Payload sudah menambahkan `email` secara otomatis. Jangan
+    // duplikasi field itu — React akan menolak key ganda dan nilai email yang
+    // diketik bisa tertimpa oleh field sintetis.
+    if (!fields.some((field) => field.name === 'email')) {
+      synthetic.push({
         name: 'email',
         label: 'Email',
         type: 'email',
         required: true,
         readOnly: false,
         system: false,
-      },
-    )
+      })
+    }
+    fields.unshift(...synthetic)
   }
 
-  return fields
+  // Pertahankan satu field per nama data. Field group/row yang termasuk dapat
+  // menghasilkan nama yang sama bila skema berkembang; key React harus unik.
+  const seen = new Set<string>()
+  return fields.filter((field) => {
+    if (seen.has(field.name)) return false
+    seen.add(field.name)
+    return true
+  })
 }
 
 /** Baca nilai bersarang (contoh `branding.brandName`) dari dokumen. */

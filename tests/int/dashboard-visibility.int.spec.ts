@@ -24,7 +24,7 @@ import {
   type TenantAccessEntry,
 } from '@/access/legal/roles'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
-import { scopeWhere } from '@/lib/dashboardCrud'
+import { deriveFormFields, scopeWhere } from '@/lib/dashboardCrud'
 import { getVisibleNavGroups } from '@/lib/legal/dashboard'
 import {
   canCreate,
@@ -572,5 +572,42 @@ describe('unified dashboard hierarchy', () => {
     }
     expect(await isRequestServiceModuleEnabled(requestFor(supportUser), 'legal-cases')).toBe(false)
     expect(await isRequestServiceModuleEnabled(requestFor(supportUser), 'web-builder')).toBe(true)
+  })
+})
+
+describe('dashboard derived form fields', () => {
+  it('does not duplicate the auth email field or expose auth sessions', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          { name: 'name', type: 'text' },
+          { name: 'email', type: 'email' },
+          { name: 'sessions', type: 'array' },
+          { name: 'internalNote', type: 'text', admin: { disabled: true } },
+        ],
+      },
+      'users',
+      { includePassword: true },
+    )
+    const names = fields.map((field) => field.name)
+
+    expect(names.filter((name) => name === 'email')).toHaveLength(1)
+    expect(names).toContain('password')
+    expect(names).not.toContain('sessions')
+    expect(names).not.toContain('internalNote')
+  })
+
+  it('deduplicates repeated field names from evolving schemas', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          { name: 'slug', type: 'text' },
+          { name: 'slug', type: 'text' },
+        ],
+      },
+      'posts',
+    )
+
+    expect(fields.map((field) => field.name)).toEqual(['slug'])
   })
 })
