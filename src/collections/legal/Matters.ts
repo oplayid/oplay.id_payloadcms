@@ -13,10 +13,16 @@ import {
 } from '@/access/legal/matterAccess'
 import { isClient, isRequestLegalAssignment } from '@/access/legal/roles'
 import { conflictCheckEndpoint } from '@/endpoints/legal/conflictCheck'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import { generateMatterNumber } from '@/hooks/legal/generateMatterNumber'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import {
+  legalClientFilterOptions,
+  legalScopedFilterOptions,
+  legalUserFilterOptions,
+} from '@/lib/legal/relationshipFilters'
+import { emitServiceEvent } from '@/platform/events'
 
-/** Clients only receive the text of updates explicitly flagged as visible. */
+/** Klien hanya menerima teks pembaruan yang ditandai terlihat oleh klien. */
 const timelineTextReadAccess: FieldAccess = ({ req, siblingData }) => {
   if (!isClient(req.user)) return true
   return siblingData?.isVisibleToClient === true
@@ -58,7 +64,10 @@ function withAssignmentFieldAccess(fields: any[]): any[] {
   })
 }
 
-/** Backstop untuk form/dashboard: buang semua field selain penugasan. */
+/**
+ * Cadangan pengaman untuk formulir dan dasbor: buang semua kolom selain
+ * penugasan.
+ */
 const restrictAdministrativeMatterUpdate: any = async ({ data, req, operation }: any) => {
   if (operation !== 'update') return data
   if (!isRequestLegalAssignment(req)) return data
@@ -77,6 +86,7 @@ export const Matters: CollectionConfig = {
   },
   access: {
     read: matterReadAccess,
+    readVersions: matterReadAccess,
     create: matterCreateAccess,
     update: matterUpdateAccess,
     delete: matterDeleteAccess,
@@ -88,25 +98,27 @@ export const Matters: CollectionConfig = {
     beforeChange: [generateMatterNumber, restrictAdministrativeMatterUpdate],
     afterChange: [
       async () => {
-        await invalidateContent([CACHE_TAGS.pages])
+        await emitServiceEvent('legal.matter.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Tidak ada runtime Next dalam proses ini.
         }
       },
+      catatPerubahanLegal('legal.matter.changed'),
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.pages])
+        await emitServiceEvent('legal.matter.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Tidak ada runtime Next dalam proses ini.
         }
       },
+      catatPenghapusanLegal('legal.matter.changed'),
     ],
   },
   endpoints: [conflictCheckEndpoint],
@@ -116,6 +128,10 @@ export const Matters: CollectionConfig = {
       type: 'text',
       unique: true,
       admin: { readOnly: true },
+      access: {
+        create: ({ req }: { req: PayloadRequest }) => Boolean(req.context?.trustedImport),
+        update: () => false,
+      },
     },
     { name: 'title', type: 'text', required: true },
     {
@@ -147,25 +163,28 @@ export const Matters: CollectionConfig = {
       type: 'relationship',
       relationTo: 'contacts',
       required: true,
-      filterOptions: { category: { equals: 'client' } },
+      filterOptions: legalClientFilterOptions,
     },
     {
       name: 'opposingParties',
       type: 'relationship',
       relationTo: 'contacts',
       hasMany: true,
+      filterOptions: legalScopedFilterOptions,
     },
     {
       name: 'leadLawyer',
       type: 'relationship',
       relationTo: 'users',
       required: true,
+      filterOptions: legalUserFilterOptions,
     },
     {
       name: 'assignedTeam',
       type: 'relationship',
       relationTo: 'users',
       hasMany: true,
+      filterOptions: legalUserFilterOptions,
     },
     {
       name: 'billingMethod',

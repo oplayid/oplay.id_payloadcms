@@ -15,6 +15,15 @@ export type AuditAction =
   | 'grant.delete'
   | 'impersonation.start'
   | 'impersonation.revoke'
+  | 'legal.matter.changed'
+  | 'legal.contact.changed'
+  | 'legal.document.changed'
+  | 'legal.activity.changed'
+  | 'legal.docket.changed'
+  | 'legal.invoice.changed'
+  | 'legal.task.changed'
+  | 'legal.expense.changed'
+  | 'legal.retainer.changed'
 
 const REDACTED = '[REDACTED]'
 const SENSITIVE_KEY_PARTS = [

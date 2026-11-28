@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { headers } from 'next/headers'
-import Script from 'next/script'
 
 /**
  * Shell minimum untuk layout root di luar grup `(frontend)` dan `(payload)`.
@@ -28,12 +27,13 @@ export default async function RootShell({
 
   return (
     <html lang={lang} suppressHydrationWarning>
-      <body className={bodyClassName} style={style}>
-        <Script
+      <head>
+        <script
           dangerouslySetInnerHTML={{ __html: themeScript }}
           id="oplay-theme-init"
-          strategy="beforeInteractive"
         />
+      </head>
+      <body className={bodyClassName} style={style}>
         {children}
       </body>
     </html>

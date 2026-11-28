@@ -1,7 +1,8 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { webEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { syncRedirectForPathChange } from '@/lib/webbuilder/pageRedirectSync'
 import { buildPreviewURL } from '@/lib/webbuilder/pagePaths'
 import { getRoutableListingPath, getRoutablePath } from '@/lib/webbuilder/routableCollections'
@@ -26,7 +27,7 @@ export const Posts: CollectionConfig = {
   },
   defaultSort: '-publishedAt',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'title',
     defaultColumns: ['title', 'slug', 'publishedAt', '_status', 'tenant'],
     description:
@@ -110,7 +111,7 @@ export const Posts: CollectionConfig = {
 
         const effectiveSlug = next.slug ?? original.slug
         if (!effectiveSlug) {
-          // Payload membuat draft kosong begitu halaman "Create New" dibuka
+          // Payload membuat draf kosong begitu halaman "Buat baru" dibuka
           // (autosave). Draft boleh belum punya judul/slug; validasi hanya
           // diberlakukan saat artikel dipublikasikan.
           if (isDraft) return next
@@ -164,7 +165,7 @@ export const Posts: CollectionConfig = {
     ],
     afterChange: [
       async ({ doc, previousDoc, operation, req }) => {
-        await invalidateContent([CACHE_TAGS.posts])
+        await emitServiceEvent('webbuilder.post.changed')
 
         const tenantRef = (doc as { tenant?: unknown }).tenant
         const tenantID =
@@ -199,7 +200,7 @@ export const Posts: CollectionConfig = {
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.posts])
+        await emitServiceEvent('webbuilder.post.changed')
       },
     ],
   },

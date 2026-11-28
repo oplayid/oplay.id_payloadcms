@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useFormFields } from '@payloadcms/ui'
 import {
   buildAbsoluteInvitationLink,
@@ -26,6 +26,12 @@ function idFromRef(value: unknown): string | null {
   return null
 }
 
+const noopSubscribe = () => () => {}
+
+function readOrigin(): string {
+  return window.location.origin
+}
+
 /**
  * Panel "Bagikan Undangan" di sidebar dokumen tamu.
  *
@@ -48,28 +54,25 @@ export default function InvitationShareField() {
   )
 
   const tenantID = idFromRef(tenantRef)
-  const [tenant, setTenant] = useState<TenantInfo | null>(null)
-  const [origin, setOrigin] = useState('')
+  const [tenantState, setTenantState] = useState<{
+    id: string
+    data: TenantInfo | null
+  } | null>(null)
+  const origin = useSyncExternalStore(noopSubscribe, readOrigin, () => '')
   const [copied, setCopied] = useState(false)
+  const tenant = tenantID && tenantState?.id === tenantID ? tenantState.data : null
 
   useEffect(() => {
-    setOrigin(window.location.origin)
-  }, [])
-
-  useEffect(() => {
-    if (!tenantID) {
-      setTenant(null)
-      return
-    }
+    if (!tenantID) return
 
     let active = true
     fetch(`/api/tenants/${tenantID}?depth=0`, { credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (active) setTenant((data as TenantInfo) || null)
+        if (active) setTenantState({ id: tenantID, data: (data as TenantInfo) || null })
       })
       .catch(() => {
-        if (active) setTenant(null)
+        if (active) setTenantState({ id: tenantID, data: null })
       })
 
     return () => {

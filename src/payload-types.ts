@@ -98,6 +98,7 @@ export interface Config {
     'catalog-inquiries': CatalogInquiry;
     'payload-mcp-api-keys': PayloadMcpApiKey;
     'payload-kv': PayloadKv;
+    'payload-jobs': PayloadJob;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
     'payload-migrations': PayloadMigration;
@@ -134,6 +135,7 @@ export interface Config {
     'catalog-inquiries': CatalogInquiriesSelect<false> | CatalogInquiriesSelect<true>;
     'payload-mcp-api-keys': PayloadMcpApiKeysSelect<false> | PayloadMcpApiKeysSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
+    'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
     'payload-migrations': PayloadMigrationsSelect<false> | PayloadMigrationsSelect<true>;
@@ -150,7 +152,13 @@ export interface Config {
   };
   user: User | PayloadMcpApiKey;
   jobs: {
-    tasks: unknown;
+    tasks: {
+      rebuildAccessProjection: TaskRebuildAccessProjection;
+      inline: {
+        input: unknown;
+        output: unknown;
+      };
+    };
     workflows: unknown;
   };
 }
@@ -198,7 +206,7 @@ export interface User {
   id: string;
   name?: string | null;
   /**
-   * Identitas platform. Superadmin berlaku global; role tenant dan role layanan ada di Keanggotaan Tenant.
+   * Identitas platform. Pengelola platform berlaku global; peran ruang kerja dan peran layanan ada di keanggotaan ruang kerja.
    */
   role: 'member' | 'superadmin' | 'client';
   webServiceRole?: ('none' | 'editor') | null;
@@ -222,7 +230,7 @@ export interface User {
   hourlyRate?: number | null;
   phoneNumber?: string | null;
   /**
-   * Link ke data kontak klien (untuk role Client).
+   * Tautan ke data kontak klien (untuk pengguna klien).
    */
   clientProfile?: (string | null) | Contact;
   /**
@@ -234,16 +242,16 @@ export interface User {
         tenant: string | Tenant;
         tenantRole?: ('owner' | 'branch_manager' | 'member') | null;
         /**
-         * Wajib tepat satu untuk Manager Cabang. Kosong untuk Manager Utama.
+         * Wajib tepat satu untuk pengelola cabang. Kosong untuk pengelola utama.
          */
         branch?: (string | null) | Branch;
         webServiceRole?: ('none' | 'editor') | null;
         /**
-         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
          */
         webServiceScope?: ('tenant' | 'branch') | null;
         /**
-         * Wajib diisi bila scope layanan = cabang tertentu.
+         * Wajib diisi bila cakupan layanan = cabang tertentu.
          */
         webServiceBranch?: (string | null) | Branch;
         legalServiceRole?:
@@ -263,20 +271,20 @@ export interface User {
             )
           | null;
         /**
-         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
          */
         legalServiceScope?: ('tenant' | 'branch') | null;
         /**
-         * Wajib diisi bila scope layanan = cabang tertentu.
+         * Wajib diisi bila cakupan layanan = cabang tertentu.
          */
         legalServiceBranch?: (string | null) | Branch;
         catalogServiceRole?: ('none' | 'marketing') | null;
         /**
-         * Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.
+         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
          */
         catalogServiceScope?: ('tenant' | 'branch') | null;
         /**
-         * Wajib diisi bila scope layanan = cabang tertentu.
+         * Wajib diisi bila cakupan layanan = cabang tertentu.
          */
         catalogServiceBranch?: (string | null) | Branch;
         id?: string | null;
@@ -345,12 +353,16 @@ export interface Tenant {
   isRootPlatform?: boolean | null;
   status: 'active' | 'suspended';
   /**
-   * Menandai konteks utama workspace (digunakan untuk UI/aturan bisnis di masa depan).
+   * Bentuk entitas dan konteks layanan: platform/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).
    */
-  workspaceCategory?: ('obh-nonprofit' | 'law-firm' | 'umkm-catalog' | 'company-profile') | null;
+  workspaceCategory?: ('platform' | 'law-firm' | 'obh-nonprofit' | 'umkm-catalog' | 'company-profile') | null;
+  /**
+   * Diturunkan dari kategori ruang kerja; tidak disimpan ke database.
+   */
+  entityGroup?: ('platform' | 'legal-entity' | 'business-entity') | null;
   enabledModules?: ('web-builder' | 'legal-cases' | 'ecommerce-catalog')[] | null;
   /**
-   * Wajib dipilih sebelum role utama Legal diberikan. Firma Hukum memakai struktur managing partner/senior associate; LBH/OBH memakai direktur/pengacara publik/bendahara dan administrasi.
+   * Wajib dipilih sebelum peran utama hukum diberikan. Firma Hukum memakai struktur mitra pengelola dan pengacara senior; LBH/OBH memakai direktur, pengacara publik, bendahara, dan administrasi.
    */
   legalOrganizationType?: ('lawfirm' | 'legal-aid') | null;
   hasMultipleBranches?: boolean | null;
@@ -376,7 +388,7 @@ export interface Tenant {
    */
   branding?: {
     /**
-     * Menggantikan nama platform di title browser, login, dan header dashboard.
+     * Menggantikan nama platform pada judul peramban, halaman masuk, dan bilah dasbor.
      */
     brandName?: string | null;
     logoLight?: (string | null) | Media;
@@ -391,7 +403,7 @@ export interface Tenant {
      */
     accentColor?: string | null;
     /**
-     * Menyembunyikan tanda "Powered by" di footer situs dan halaman login.
+     * Menyembunyikan tanda "Dikelola oleh" di bawah situs dan halaman masuk.
      */
     hidePlatformCredit?: boolean | null;
   };
@@ -1928,6 +1940,10 @@ export interface Page {
 export interface Theme {
   id: string;
   name: string;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
   slug: string;
   /**
    * Tempelkan (paste) struktur JSON tema lengkap yang berisi colors, fonts, effects, dan layout di sini.
@@ -2018,11 +2034,11 @@ export interface Member {
   phone?: string | null;
   website?: string | null;
   /**
-   * Opsional: tautkan ke akun Users untuk sinkronisasi/penugasan internal.
+   * Opsional: tautkan ke akun pengguna untuk sinkronisasi dan penugasan internal.
    */
   user?: (string | null) | User;
   /**
-   * Jika diaktifkan, profil dapat muncul di blok website publik (mis. Daftar Anggota).
+   * Jika diaktifkan, profil dapat muncul pada blok situs web publik (misalnya Daftar Anggota).
    */
   showOnWebsite?: boolean | null;
   address?: string | null;
@@ -2041,7 +2057,7 @@ export interface Member {
         role: string;
         organization: string;
         /**
-         * Contoh: 2020–2024, Jan 2022–Sekarang.
+         * Contoh: 2020–2024, Januari 2022–Sekarang.
          */
         period?: string | null;
         location?: string | null;
@@ -2162,7 +2178,7 @@ export interface Redirect {
   id: string;
   tenant?: (string | null) | Tenant;
   /**
-   * Path lama, contoh: /tentang. Selalu diawali garis miring.
+   * Jalur lama, contoh: /tentang. Selalu diawali garis miring.
    */
   from: string;
   /**
@@ -2171,11 +2187,11 @@ export interface Redirect {
   to: string;
   statusCode: '301' | '302';
   /**
-   * Ditandai sistem saat halaman di-rename. Boleh dihapus manual.
+   * Ditandai sistem saat halaman diganti namanya. Boleh dihapus manual.
    */
   automatic?: boolean | null;
   /**
-   * Opsional, mis. alasan redirect atau sumber tautan lama.
+   * Opsional, misalnya alasan pengalihan atau sumber tautan lama.
    */
   note?: string | null;
   /**
@@ -2186,7 +2202,7 @@ export interface Redirect {
   createdAt: string;
 }
 /**
- * Jejak perubahan sensitif pada tenant, keanggotaan, dan impersonasi.
+ * Jejak perubahan sensitif pada ruang kerja, keanggotaan, dan akses sementara.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "audit-logs".
@@ -2223,7 +2239,7 @@ export interface AuditLog {
   createdAt: string;
 }
 /**
- * Akses support superadmin ke tenant tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.
+ * Akses bantuan pengelola platform ke ruang kerja tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "impersonation-sessions".
@@ -2245,7 +2261,7 @@ export interface ImpersonationSession {
   createdAt: string;
 }
 /**
- * Sumber kebenaran keanggotaan dan wewenang tenant. Sinkron otomatis ke users.tenants[].
+ * Sumber kebenaran keanggotaan dan wewenang ruang kerja. Sinkron otomatis ke users.tenants[].
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "tenant-memberships".
@@ -2256,7 +2272,7 @@ export interface TenantMembership {
   tenant: string | Tenant;
   tenantRole: 'owner' | 'branch_manager' | 'member';
   /**
-   * Wajib untuk branch_manager; opsional untuk member.
+   * Wajib untuk pengelola cabang; opsional untuk anggota.
    */
   branch?: (string | null) | Branch;
   status: 'active' | 'inactive';
@@ -2265,7 +2281,7 @@ export interface TenantMembership {
   createdAt: string;
 }
 /**
- * Satu role aktif per layanan per tenant. Sinkron otomatis ke users.tenants[].
+ * Satu peran aktif per layanan per ruang kerja. Sinkron otomatis ke users.tenants[].
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "service-grants".
@@ -2299,7 +2315,7 @@ export interface ServiceGrant {
   createdAt: string;
 }
 /**
- * Halaman awal yang bisa disalin ke tenant baru. Setelah diterapkan, halaman menjadi milik tenant dan bebas diubah.
+ * Halaman awal yang bisa disalin ke ruang kerja baru. Setelah diterapkan, halaman menjadi milik ruang kerja dan bebas diubah.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "templates".
@@ -2310,6 +2326,10 @@ export interface Template {
    * Contoh: Company Profile, UMKM Toko Online, Undangan Pernikahan.
    */
   name: string;
+  /**
+   * When enabled, the slug will auto-generate from the title field on save and autosave.
+   */
+  generateSlug?: boolean | null;
   /**
    * Huruf kecil dan tanda hubung, contoh: company-profile.
    */
@@ -2431,7 +2451,7 @@ export interface Template {
          */
         parentSlug?: string | null;
         /**
-         * Kosongkan untuk memakai layout default template.
+         * Kosongkan untuk memakai tata letak bawaan templat.
          */
         layoutMode?: ('inherit' | 'canvas' | 'bare') | null;
         blocks?:
@@ -3998,7 +4018,7 @@ export interface Invoice {
   totalAmount?: number | null;
   balanceDue?: number | null;
   /**
-   * Payments received to date; drives balanceDue.
+   * Jumlah pembayaran yang diterima; menentukan saldo.
    */
   amountPaid?: number | null;
   status?: ('draft' | 'sent' | 'partially_paid' | 'paid' | 'overdue' | 'void') | null;
@@ -4564,6 +4584,98 @@ export interface PayloadKv {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "payload-jobs".
+ */
+export interface PayloadJob {
+  id: string;
+  /**
+   * Input data provided to the job
+   */
+  input?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  taskStatus?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  completedAt?: string | null;
+  totalTried?: number | null;
+  /**
+   * If hasError is true this job will not be retried
+   */
+  hasError?: boolean | null;
+  /**
+   * If hasError is true, this is the error that caused it
+   */
+  error?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Task execution log
+   */
+  log?:
+    | {
+        executedAt: string;
+        completedAt: string;
+        taskSlug: 'inline' | 'rebuildAccessProjection';
+        taskID: string;
+        input?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+        output?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+        state: 'failed' | 'succeeded';
+        error?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+        id?: string | null;
+      }[]
+    | null;
+  taskSlug?: ('inline' | 'rebuildAccessProjection') | null;
+  queue?: string | null;
+  waitUntil?: string | null;
+  processing?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-locked-documents".
  */
 export interface PayloadLockedDocument {
@@ -4862,6 +4974,7 @@ export interface TenantsSelect<T extends boolean = true> {
   isRootPlatform?: T;
   status?: T;
   workspaceCategory?: T;
+  entityGroup?: T;
   enabledModules?: T;
   legalOrganizationType?: T;
   hasMultipleBranches?: T;
@@ -6230,6 +6343,7 @@ export interface PagesSelect<T extends boolean = true> {
  */
 export interface ThemesSelect<T extends boolean = true> {
   name?: T;
+  generateSlug?: T;
   slug?: T;
   themeData?: T;
   updatedAt?: T;
@@ -6241,6 +6355,7 @@ export interface ThemesSelect<T extends boolean = true> {
  */
 export interface TemplatesSelect<T extends boolean = true> {
   name?: T;
+  generateSlug?: T;
   slug?: T;
   category?: T;
   description?: T;
@@ -7930,6 +8045,37 @@ export interface PayloadKvSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "payload-jobs_select".
+ */
+export interface PayloadJobsSelect<T extends boolean = true> {
+  input?: T;
+  taskStatus?: T;
+  completedAt?: T;
+  totalTried?: T;
+  hasError?: T;
+  error?: T;
+  log?:
+    | T
+    | {
+        executedAt?: T;
+        completedAt?: T;
+        taskSlug?: T;
+        taskID?: T;
+        input?: T;
+        output?: T;
+        state?: T;
+        error?: T;
+        id?: T;
+      };
+  taskSlug?: T;
+  queue?: T;
+  waitUntil?: T;
+  processing?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-locked-documents_select".
  */
 export interface PayloadLockedDocumentsSelect<T extends boolean = true> {
@@ -7969,6 +8115,18 @@ export interface CollectionsWidget {
     [k: string]: unknown;
   };
   width: 'full';
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskRebuildAccessProjection".
+ */
+export interface TaskRebuildAccessProjection {
+  input: {
+    userId?: string | null;
+  };
+  output: {
+    usersProcessed?: number | null;
+  };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

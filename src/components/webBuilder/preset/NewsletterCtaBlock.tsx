@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import Container from "@/components/ui/Container";
+import type { BlockSiteContext } from "@/components/webBuilder/CanvasRenderer";
+import { translate } from "@/i18n/messages";
 
 type NewsletterCtaData = {
   variant?: string;
@@ -16,10 +18,13 @@ type NewsletterCtaData = {
 export default function NewsletterCtaBlock({
   data,
   themeLayout,
+  siteContext,
 }: {
   data: NewsletterCtaData;
   themeLayout?: string;
+  siteContext?: BlockSiteContext;
 }) {
+  const locale = siteContext?.locale;
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
 
@@ -79,7 +84,7 @@ export default function NewsletterCtaBlock({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={
-                    data.placeholderText || "Masukkan alamat email..."
+                    data.placeholderText || translate(locale, 'common.emailPlaceholder')
                   }
                   style={{ borderRadius: "var(--theme-radius-btn)" }}
                   className="flex-1 px-4 py-3 bg-white/5 border border-(--theme-border) text-xs text-(--theme-text) focus:outline-none focus:border-(--theme-primary) transition-colors"
@@ -188,7 +193,7 @@ export default function NewsletterCtaBlock({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={data.placeholderText || "Email..."}
+                    placeholder={data.placeholderText || translate(locale, 'common.emailPlaceholder')}
                     style={{ borderRadius: "var(--theme-radius-btn)" }}
                     className="px-4 py-2.5 bg-white/5 border border-(--theme-border) text-xs text-(--theme-text) focus:outline-none"
                   />
@@ -233,7 +238,7 @@ export default function NewsletterCtaBlock({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={data.placeholderText || "Email Anda..."}
+                  placeholder={data.placeholderText || translate(locale, 'common.emailPlaceholder')}
                   style={{ borderRadius: "var(--theme-radius-btn)" }}
                   className="flex-1 px-3 py-2 bg-white/5 border border-(--theme-border) text-xs text-(--theme-text)"
                 />
@@ -280,7 +285,7 @@ export default function NewsletterCtaBlock({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={data.placeholderText || "Email..."}
+                  placeholder={data.placeholderText || translate(locale, 'common.emailPlaceholder')}
                   style={{ borderRadius: "var(--theme-radius-btn)" }}
                   className="flex-1 px-4 py-2.5 bg-white/5 border border-(--theme-border) text-xs text-(--theme-text)"
                 />

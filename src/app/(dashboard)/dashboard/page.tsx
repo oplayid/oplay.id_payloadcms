@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 
+import { SERVICE_MODULE_LABELS } from '@/access/legal/roles'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { fieldLabel, relationLabel, ROLE_LABELS } from '@/lib/legal/dashboard'
@@ -504,15 +505,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .slice(0, 5)
   const maxHours = Math.max(1, ...topLawyers.map((entry) => entry[1]))
 
-  const moduleLabel = activeModules
-    .map((module) =>
-      module === 'web-builder'
-        ? 'Web Builder'
-        : module === 'legal-cases'
-          ? 'Legal Management'
-          : 'E-Commerce Katalog',
-    )
-    .join(' · ')
+  const moduleLabel = activeModules.map((module) => SERVICE_MODULE_LABELS[module]).join(' · ')
 
   return (
     <div className="space-y-4">
@@ -541,7 +534,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <section className="rounded-xl border border-zinc-200 bg-white p-8 text-center dark:border-zinc-800 dark:bg-[#111113]">
           <p className="font-medium">Belum ada modul yang dapat ditampilkan</p>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Aktifkan Web Builder, Legal Cases, atau E-Commerce Catalog pada tenant ini, lalu muat ulang halaman.
+            Aktifkan Web Builder, Legal Management, atau E-Commerce Katalog pada ruang kerja ini, lalu muat ulang halaman.
           </p>
         </section>
       ) : (

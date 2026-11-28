@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { translate } from '@/i18n/messages'
 import type { InvitationBlockContext } from '@/lib/webbuilder/invitationContext'
 import { InvitationBlockProps, InvitationOnlyNotice, InvitationSection, SectionHeading } from './shared'
 
@@ -160,7 +161,7 @@ function Gallery({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={active.caption || 'Foto galeri'}
+          aria-label={active.caption || translate(context.locale, 'webbuilder.invitation.galleryPhoto')}
           className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
           onClick={close}
         >

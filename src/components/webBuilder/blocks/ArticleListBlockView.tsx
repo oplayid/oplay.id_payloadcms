@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { BlockSiteContext } from '@/components/webBuilder/CanvasRenderer'
 import Container from '@/components/ui/Container'
+import { translate } from '@/i18n/messages'
 import { formatLongDate } from '@/lib/webbuilder/formatDate'
 import { mediaAlt, mediaSrcSet, mediaUrl } from '@/lib/webbuilder/mediaUrl'
 import { getRoutablePath } from '@/lib/webbuilder/routableCollections'
@@ -37,7 +38,7 @@ type Props = {
   data: ArticleListData
   themeLayout?: string
   siteContext?: BlockSiteContext
-  /** Artikel hasil fetch server (SSR). Bila kosong/undefined, komponen fetch client-side. */
+  /** Artikel hasil pengambilan peladen (SSR). Bila kosong, komponen mengambil dari sisi klien. */
   articles?: ArticleItem[]
 }
 
@@ -101,9 +102,7 @@ function useListingArticles(
   siteContext: BlockSiteContext | undefined,
   serverArticles?: ArticleItem[],
 ) {
-  const hasServerArticles = Array.isArray(serverArticles)
-  const [articles, setArticles] = useState<ArticleItem[]>(serverArticles || [])
-  const [fetchedKey, setFetchedKey] = useState<string | null>(null)
+  const [clientList, setClientList] = useState<{ key: string; items: ArticleItem[] } | null>(null)
 
   const manualIds = useMemo(() => {
     if (data.source !== 'manual' || !Array.isArray(data.posts)) return null
@@ -125,24 +124,20 @@ function useListingArticles(
     [data.category, data.limit, data.source, manualIds, siteContext?.locale, siteContext?.tenantID],
   )
 
-  // Kunci awal server: saat config belum berubah dari render server, pakai data server.
-  const initialKey = useMemo(() => key, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Kunci render pertama menjadi patokan: selama konfigurasi belum berubah,
+  // data dari render sisi peladen dipakai; setelah penyunting mengubah konfigurasi, klien mengambil data baru.
+  const [initialKey] = useState(key)
+  const useServerData = Array.isArray(serverArticles) && key === initialKey
+  const articles = useServerData
+    ? serverArticles || []
+    : clientList?.key === key
+      ? clientList.items
+      : []
 
   useEffect(() => {
-    if (hasServerArticles) {
-      setArticles(serverArticles)
-      setFetchedKey(initialKey)
-    }
-  }, [hasServerArticles, initialKey, serverArticles])
-
-  useEffect(() => {
-    if (!siteContext?.tenantID || typeof window === 'undefined') return
-    // Jika data server cocok dengan config saat ini, tidak perlu fetch.
-    if (hasServerArticles && key === initialKey) return
-    if (fetchedKey === key) return
-
-    let active = true
-    const controller = new AbortController()
+    if (typeof window === 'undefined' || useServerData) return
+    if (clientList?.key === key) return
+    if (!siteContext?.tenantID) return
 
     const limit = manualIds && manualIds.length > 0 ? manualIds.length : (data.limit ?? 6)
     const params = new URLSearchParams({
@@ -165,6 +160,8 @@ function useListingArticles(
       })
     }
 
+    let active = true
+    const controller = new AbortController()
     fetch(`/api/posts?${params.toString()}`, {
       credentials: 'include',
       signal: controller.signal,
@@ -179,18 +176,27 @@ function useListingArticles(
             (a, b) => (order.get(String(a.id)) ?? 0) - (order.get(String(b.id)) ?? 0),
           )
         }
-        setArticles(docs)
-        setFetchedKey(key)
+        setClientList({ key, items: docs })
       })
       .catch(() => {
-        if (active) setFetchedKey(key)
+        // Biarkan daftar kosong bila pengambilan gagal.
       })
 
     return () => {
       active = false
       controller.abort()
     }
-  }, [data.category, data.source, fetchedKey, hasServerArticles, initialKey, key, manualIds, siteContext?.locale, siteContext?.tenantID])
+  }, [
+    clientList?.key,
+    data.category,
+    data.limit,
+    data.source,
+    key,
+    manualIds,
+    siteContext?.locale,
+    siteContext?.tenantID,
+    useServerData,
+  ])
 
   return articles
 }
@@ -209,7 +215,7 @@ export default function ArticleListBlockView({
       <section className="w-full py-16">
         <Container containerClass={themeLayout}>
           <p className="text-sm text-(--theme-muted)">
-            Daftar artikel belum dapat dimuat (tenant tidak terdeteksi).
+            Daftar artikel belum dapat dimuat (ruang kerja tidak terdeteksi).
           </p>
         </Container>
       </section>
@@ -248,7 +254,7 @@ export default function ArticleListBlockView({
 
         {articles.length === 0 ? (
           <p className="text-sm text-(--theme-muted)">
-            {data.emptyMessage || 'Belum ada artikel.'}
+            {data.emptyMessage || translate(siteContext?.locale, 'webbuilder.articles.empty')}
           </p>
         ) : null}
 

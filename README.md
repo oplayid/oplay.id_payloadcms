@@ -29,15 +29,22 @@ Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `paren
 
 ## Model data
 
-- **Tenants** — `slug` (handle subpath + subdomain default), `type`
-  (`platform|individual|corporate`), `status`, `isRootPlatform`,
+- **Tenants** — akun B2B/B2B2C sekaligus identitas/branding domain milik klien.
+  `workspaceCategory` (`platform|law-firm|obh-nonprofit|umkm-catalog|company-profile`)
+  memetakan badan hukum (firma/LBH-OBH), badan usaha (UMKM/CV/PT), dan tenant
+  `platform` milik perusahaan penyelenggara sendiri (dogfooding, tenant pertama).
+  `entityGroup` (`platform|legal-entity|business-entity`) adalah field virtual
+  turunan, bukan data yang disimpan. `slug` (handle subpath + subdomain default),
+  `type` (`platform|individual|corporate`), `status`, `isRootPlatform`,
   `customDomains[]` (`domain`, `verified`, `isPrimary`), `enabledModules`
   (`web-builder`, `legal-cases`, `ecommerce-catalog`; default `['web-builder']`),
   `branding` (`brandName`, `logoLight`, `logoDark`, `favicon`, `primaryColor`,
   `accentColor`, `hidePlatformCredit`), dan SEO. Untuk tenant dengan modul
   `legal-cases`, `legalOrganizationType` wajib diisi (`lawfirm` atau
-  `legal-aid` untuk LBH/OBH) sebelum role utama Legal diberikan. Field identitas
-  tenant (`slug`, `type`, `status`, `isRootPlatform`, `customDomains`,
+  `legal-aid` untuk LBH/OBH) sebelum role utama Legal diberikan. Kategori
+  `law-firm`/`obh-nonprofit` mengisinya otomatis dan menolak nilai yang
+  bertentangan; badan usaha yang mengaktifkan Legal mengisinya manual. Field
+  identitas tenant (`slug`, `type`, `status`, `isRootPlatform`, `customDomains`,
   `enabledModules`, `legalOrganizationType`) hanya bisa diubah superadmin. Field
   `domain`/`hosts[]` legacy dimigrasikan oleh `pnpm migrate:site`.
 - **Pages** — halaman per tenant dengan `slug`, `parent` (nested docs),
@@ -107,8 +114,15 @@ ke `payload-tenant`. Manager utama
 mengelola akun serta role Web Builder, Legal, dan E-Commerce untuk tenantnya
 sendiri; manager cabang hanya untuk cabangnya. Role tenant `owner` hanya dapat
 diberikan oleh superadmin. Sumber kebenaran wewenang ada di
-`tenant-memberships` + `service-grants`, yang disinkronkan otomatis ke
-`users.tenants[]` untuk `multiTenantPlugin`. Satu tenant hanya boleh punya satu
+`tenant-memberships` + `service-grants`. Keduanya memproyeksikan `users.tenants[]`
+secara satu arah untuk `multiTenantPlugin` dan JWT; field tersebut bukan jalur
+tulis langsung dan akan ditolak oleh field access. Proyeksi bisa dibangun ulang
+lewat job `rebuildAccessProjection` atau cron `/api/cron/reconcile-access`.
+Karena proyeksi bersifat read-only, field turunannya sengaja tidak memakai
+`filterOptions`; pilihan dan validasi wewenang ada pada `tenant-access-editor`
+serta hook koleksi kanonik, sehingga simpanan field pengguna lain tidak pernah
+diblokir oleh validasi proyeksi lama.
+Satu tenant hanya boleh punya satu
 role aktif per layanan. Dropdown role dan server action memakai resolver hierarki
 yang sama: opsi yang lebih tinggi dari wewenang actor, role layanan pada modul
 yang tidak aktif, role legal lintas kategori organisasi, dan role ganda per
@@ -213,7 +227,7 @@ Gunakan file `.env` (satu sumber untuk development dan production). Variabel uta
 | `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME` | disarankan | Identitas default pengirim; fallback ke `no-reply@<PLATFORM_DOMAIN>` |
 | `EMAIL_OVERRIDE_RECIPIENT` | tidak | staging: semua email dialihkan ke satu alamat |
 | `EMAIL_SKIP_VERIFY` | tidak | `true` (default) agar build tidak membutuhkan koneksi SMTP; pengiriman tetap memakai transport yang sama |
-| `CRON_SECRET` | ya bila cron aktif | Bearer token untuk `/api/cron/docket-reminders` |
+| `CRON_SECRET` | ya bila cron aktif | Bearer token untuk `/api/cron/docket-reminders` dan `/api/cron/reconcile-access` |
 | `DOCKET_REMINDER_EMAIL` | tidak | Penerima fallback bila jadwal tidak punya PIC |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | disarankan | Kunci stabil untuk Server Actions saat multi-instance/rolling deploy |
 | `MCP_DISABLED`, `MCP_VERBOSE_LOGS` | tidak | `true` untuk mematikan endpoint MCP / memperbanyak log |
@@ -295,8 +309,42 @@ proses Playwright.
 - Build image via CI/Docker menggunakan env build-args yang dibutuhkan (`NEXT_PUBLIC_SERVER_URL`, `R2_PUBLIC_URL` bila dipakai).
 - Set `SERVER_URL` dan `NEXT_PUBLIC_SERVER_URL` ke origin root platform yang sama, `EMAIL_DRIVER=smtp`, dan seluruh kredensial SMTP.
 - Jalankan migrasi/seed script dari environment yang memiliki akses ke DB dan repo sesuai kebutuhan operasi (lihat script di `src/scripts`): `pnpm promote:superadmin --email=...`, `pnpm fix:tenant-indexes`, `pnpm migrate:user-roles`, `pnpm migrate:paas-schema`, lalu `pnpm assign:paas-owner --email=... --tenant=...`. `fix:tenant-indexes` wajib bila database masih memiliki index unik lama pada `customDomains.domain`; tanpa itu tenant baru tanpa custom domain ditolak.
-- Pasang cron dengan `Authorization: Bearer $CRON_SECRET` ke `/api/cron/docket-reminders`. Tanpa SMTP, job hanya mencatat peringatan dan tidak menandai pengingat sebagai terkirim.
+- Pasang cron dengan `Authorization: Bearer $CRON_SECRET` ke `/api/cron/docket-reminders` dan `/api/cron/reconcile-access`. Tanpa SMTP, job pertama hanya mencatat peringatan dan tidak menandai pengingat sebagai terkirim. Job kedua meng-antrekan pembangunan ulang proyeksi akses pengguna dari `tenant-memberships` + `service-grants`.
 - Cek `/api/health`; pastikan `emailDriver` bernilai `smtp` di produksi.
 - CI menjalankan lint, tsc, integration test, build, dan Playwright (Chromium) dengan `EMAIL_DRIVER=console`.
 
 Build produksi memakai `output: 'standalone'`.
+
+### Image Docker
+
+- GitHub Actions membangun dua target dari `Dockerfile`:
+  - `runner` → image web produksi (default di Coolify).
+  - `ops` → image untuk migrasi/seed, di-tag `ops-<sha>` dan `ops-main`; `ops-v1.0.0` hanya ada setelah tag rilis dibuat.
+- `PAYLOAD_SECRET`, `DATABASE_URL`, dan `SERVER_URL` di Dockerfile hanya placeholder saat build. **Jangan** mengirim secret produksi sebagai build-arg; suntikkan lewat environment variables Coolify saat runtime.
+- `NEXT_PUBLIC_SERVER_URL` dan `R2_PUBLIC_URL` di-inline saat build. Set keduanya sebagai GitHub Repository Variables (`Settings → Secrets and variables → Variables`) sebelum membuat tag rilis.
+- Untuk host ARM64, set GitHub Repository Variable `DOCKER_PLATFORMS=linux/amd64,linux/arm64`.
+- Jalankan job operasional dari image `ops`, misalnya:
+
+```sh
+docker run --rm --env-file .env <ghcr-image:ops-main> pnpm run migrate:paas-schema
+```
+
+Ganti `migrate:paas-schema` dengan script lain yang dibutuhkan (`fix:tenant-indexes`, `migrate:user-roles`, `assign:paas-owner`, `promote:superadmin`, `seed:templates`).
+
+### Kontrak 3 core
+
+- `src/platform/services/*` berisi manifest Web Builder, Legal Management, dan E-Commerce Katalog. `src/payload.config.ts` hanya merakit koleksi dari manifest; slug yang digate `enabledModules` juga berasal dari registry yang sama.
+- Koleksi lintas layanan dilarang saling mengimpor. Aturan ini ditegakkan oleh ESLint dan `tests/int/service-boundaries.int.spec.ts`.
+- Data publik lintas layanan lewat `src/platform/bridges/*` (DTO eksplisit) dan invalidasi cache lewat `src/platform/events.ts`; blok Web Builder tidak mengakses koleksi Legal/E-Commerce secara langsung.
+- `componentRegistryMeta.ts` adalah satu-satunya daftar tipe/varian blok. Peta komponen server dan klien diturunkan dari metadata itu.
+- `react-hooks/set-state-in-effect` dan `react-hooks/exhaustive-deps` adalah error, jadi pola hook berisiko tidak boleh masuk lagi.
+
+Versi paket sementara adalah `1.0.0-rc.0`. Tag dan GitHub Release `v1.0.0` baru dibuat setelah smoke staging selesai (OIDC nyata, SMTP, R2, custom domain, migrasi, cron, backup/rollback, dan monitoring).
+
+### Lokalisasi teks
+
+- Field dokumen memakai fitur `localization` bawaan Payload (`id` default, `en`, `fallback: true`) di `src/payload.config.ts`. Tandai field konten dengan `localized: true` hanya bila isinya memang diterjemahkan.
+- Label antarmuka Payload memakai `admin.i18n` dengan `fallbackLanguage: 'id'` dan objek label `{ id, en }` (lihat `src/i18n/adminGroups.ts`).
+- String UI React, pesan email, dan pesan API berada di katalog aplikasi `src/i18n/messages/{id,en}.ts` dengan namespace `common`, `webbuilder`, `legal`, `ecommerce`, `email`, `errors`, dan `admin`.
+- `translate(locale, key, variables)` mengambil teks dari katalog, mengganti variabel `{nama}`, dan selalu jatuh ke `id` untuk locale yang tidak dikenal.
+- `tests/int/i18n.int.spec.ts` memastikan kunci `id` dan `en` selalu identik. Identifier seperti slug, SKU, kode status, nomor perkara, dan ID tenant tidak diterjemahkan.

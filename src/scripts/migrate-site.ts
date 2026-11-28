@@ -110,6 +110,7 @@ async function main() {
 
     if (isPlatform) {
       patch.type = 'platform'
+      patch.workspaceCategory = 'platform'
     } else if (!tenant.type || tenant.type === 'platform') {
       // Data lama memakai `type: 'platform'` sebagai penanda root. Karena root
       // sekarang ditentukan oleh tenant yang dipilih `ensurePlatformTenant`,

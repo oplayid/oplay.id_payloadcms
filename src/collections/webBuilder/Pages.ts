@@ -1,10 +1,11 @@
 // src/collections/Pages.ts
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { getDynamicBlocks } from './blocks'
 import { createParentField } from '@payloadcms/plugin-nested-docs'
 import { isSuperAdmin, webEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { syncRedirectForPageChange } from '@/lib/webbuilder/pageRedirectSync'
 import { buildPreviewURL, extractPagePath } from '@/lib/webbuilder/pagePaths'
 import type { Page, Tenant, User } from '@/payload-types'
@@ -13,7 +14,7 @@ import { getServerURL } from '@/lib/webbuilder/urls'
 export const Pages: CollectionConfig = {
   slug: 'pages',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'title',
     defaultColumns: ['title', 'slug', 'tenant', 'updatedAt'],
     livePreview: {
@@ -148,7 +149,7 @@ export const Pages: CollectionConfig = {
       async ({ doc, previousDoc, operation, req }) => {
         // Halaman memengaruhi lookup halaman, href navbar/footer (relasi page),
         // redirect otomatis, dan sitemap. Buang cache halaman + chrome turunannya.
-        await invalidateContent([CACHE_TAGS.pages, CACHE_TAGS.redirects])
+        await emitServiceEvent('webbuilder.page.changed')
 
         // Rename / pindah halaman -> simpan redirect path lama ke path baru.
         // Memakai `req` yang sama supaya ikut transaksi penyimpanan halaman.
@@ -179,7 +180,7 @@ export const Pages: CollectionConfig = {
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.pages])
+        await emitServiceEvent('webbuilder.page.changed')
       },
     ],
   },

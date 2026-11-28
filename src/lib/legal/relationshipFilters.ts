@@ -20,8 +20,8 @@ function isControlPlane(user: unknown): boolean {
 }
 
 /**
- * Batasi pilihan relationship berdasarkan tenant aktif dan batas cabang.
- * `null` dari helper grant berarti tenant-wide; array kosong berarti tidak ada
+ * Batasi pilihan relasi berdasarkan ruang kerja aktif dan batas cabang.
+ * `null` dari helper grant berarti seluruh ruang kerja; array kosong berarti tidak ada
  * cabang yang boleh diakses.
  */
 function branchScope(
@@ -47,8 +47,11 @@ function branchScope(
   return {}
 }
 
-/** Matter yang bisa dipilih untuk transaksi retainer. */
-export async function legalMatterFilterOptions({ req }: FilterArgs): Promise<Where> {
+/**
+ * Penyaring umum untuk relasi dokumen hukum: ruang kerja aktif dan batas
+ * cabang grant. Dipakai untuk perkara, kontak, dokumen, dan faktur.
+ */
+export async function legalScopedFilterOptions({ req }: FilterArgs): Promise<Where> {
   if (!req.user) return NO_MATCH
 
   const tenantID = await getRequestEffectiveTenantID(req)
@@ -62,7 +65,15 @@ export async function legalMatterFilterOptions({ req }: FilterArgs): Promise<Whe
   return { and: clauses }
 }
 
-/** User yang boleh dicatat sebagai pelaku activity. */
+/** Perkara yang bisa dipilih untuk transaksi retainer. */
+export const legalMatterFilterOptions = legalScopedFilterOptions
+
+/** Kontak yang bertanda klien dan masih berada dalam batas aktif. */
+export async function legalClientFilterOptions(args: FilterArgs): Promise<Where> {
+  return { and: [await legalScopedFilterOptions(args), { category: { equals: 'client' } }] }
+}
+
+/** Pengguna yang boleh dicatat sebagai pelaku aktivitas. */
 export async function legalActivityUserFilterOptions({ req }: FilterArgs): Promise<Where> {
   if (!req.user) return NO_MATCH
 
@@ -88,3 +99,6 @@ export async function legalActivityUserFilterOptions({ req }: FilterArgs): Promi
 
   return { and: clauses }
 }
+
+/** Nama umum untuk penyaring pengguna pada semua relasi penugasan hukum. */
+export const legalUserFilterOptions = legalActivityUserFilterOptions

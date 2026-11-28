@@ -9,9 +9,15 @@
  * - Custom domain klien: `https://ylbhsikap.or.id/profil` (wajib terverifikasi)
  */
 
-export const LOCALES = ['id', 'en'] as const
-export type Locale = (typeof LOCALES)[number]
-export const DEFAULT_LOCALE: Locale = 'id'
+import {
+  APP_LOCALES,
+  DEFAULT_APP_LOCALE,
+  type AppLocale,
+} from '@/i18n/locales'
+
+export const LOCALES = APP_LOCALES
+export type Locale = AppLocale
+export const DEFAULT_LOCALE: Locale = DEFAULT_APP_LOCALE
 
 export function isLocale(value: string | undefined | null): value is Locale {
   return value === 'id' || value === 'en'

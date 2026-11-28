@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   InvitationStageContext,
   type InvitationStage,
@@ -44,35 +44,31 @@ function readStage(): InvitationStage {
   return 'cover'
 }
 
+function subscribeReducedMotion(onStoreChange: () => void): () => void {
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+  query.addEventListener('change', onStoreChange)
+  return () => query.removeEventListener('change', onStoreChange)
+}
+
+function readReducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 export default function InvitationExperience({
   cover,
   detail,
   showBackButton = true,
 }: Props) {
-  const [stage, setStage] = useState<InvitationStage>('cover')
-  const [reducedMotion, setReducedMotion] = useState(false)
+  const [stageOverride, setStageOverride] = useState<InvitationStage | null>(null)
   const detailRef = useRef<HTMLDivElement | null>(null)
   const pushedRef = useRef(false)
 
-  // Sinkronkan tahap dengan riwayat/hash saat halaman dimuat.
-  useEffect(() => {
-    const next = readStage()
-    setStage(next)
-    pushedRef.current = false
-
-    window.history.replaceState(
-      { ...(window.history.state || {}), invitationStage: next },
-      '',
-      window.location.href,
-    )
-  }, [])
-
-  // Back/forward browser atau perubahan hash manual.
-  useEffect(() => {
+  // Riwayat/hash adalah source of truth; override hanya untuk aksi lokal.
+  const subscribeStage = useCallback((onStoreChange: () => void) => {
     const sync = () => {
-      const next = readStage()
       pushedRef.current = false
-      setStage(next)
+      setStageOverride(null)
+      onStoreChange()
     }
 
     window.addEventListener('popstate', sync)
@@ -82,14 +78,25 @@ export default function InvitationExperience({
       window.removeEventListener('hashchange', sync)
     }
   }, [])
+  const historyStage = useSyncExternalStore(
+    subscribeStage,
+    readStage,
+    () => 'cover' as InvitationStage,
+  )
+  const stage = stageOverride ?? historyStage
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    readReducedMotion,
+    () => false,
+  )
 
   useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setReducedMotion(query.matches)
-
-    update()
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
+    pushedRef.current = false
+    window.history.replaceState(
+      { ...(window.history.state || {}), invitationStage: readStage() },
+      '',
+      window.location.href,
+    )
   }, [])
 
   // Cover mengunci scroll halaman; detail mengembalikan posisi ke atas.
@@ -121,7 +128,7 @@ export default function InvitationExperience({
       pushedRef.current = true
     }
 
-    setStage('detail')
+    setStageOverride('detail')
   }, [stage])
 
   const close = useCallback(() => {
@@ -138,7 +145,7 @@ export default function InvitationExperience({
       '',
       `${window.location.pathname}${window.location.search}`,
     )
-    setStage('cover')
+    setStageOverride('cover')
   }, [stage])
 
   // Escape dari detail kembali ke cover (kebiasaan dialog).

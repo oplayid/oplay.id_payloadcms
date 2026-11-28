@@ -7,7 +7,7 @@ const PREFIXES: Record<string, string> = {
   pro_bono: 'PB',
 }
 
-/** Payload 3.x resolves `count()` to `{ totalDocs }`; tolerate raw numbers too. */
+/** Payload 3.x mengembalikan `{ totalDocs }`; angka mentah tetap ditoleransi. */
 function getTotal(result: unknown): number {
   if (typeof result === 'number') return result
   if (result && typeof result === 'object' && 'totalDocs' in result) {
@@ -23,7 +23,12 @@ export const generateMatterNumber: CollectionBeforeChangeHook = async ({
   req,
 }) => {
   if (operation !== 'create') return data
-  // Never overwrite a number supplied by a trusted import/manual override.
+
+  // Nomor hanya boleh ditentukan oleh import terpercaya. Nilai dari klien
+  // dibuang agar tidak ada nomor yang dibakar atau sengaja dibenturkan.
+  if (!req.context?.trustedImport && data?.matterNumber) {
+    delete data.matterNumber
+  }
   if (data?.matterNumber) return data
 
   const prefix = PREFIXES[String(data?.matterType ?? '')] ?? 'CORP'
@@ -33,9 +38,9 @@ export const generateMatterNumber: CollectionBeforeChangeHook = async ({
     const result = await req.payload.count({
       collection: 'matters',
       where: { matterNumber: { like: `${prefix}/${year}/%` } },
-      // Hitung seluruh dokumen, bukan hanya yang terlihat oleh actor scoped.
+      // Hitung seluruh dokumen, bukan hanya yang terlihat oleh actor terbatas.
       overrideAccess: true,
-      req, // Keep user/locale context and any active transaction.
+      req, // Mempertahankan konteks pengguna, bahasa, dan transaksi aktif.
     })
 
     const sequence = getTotal(result) + 1

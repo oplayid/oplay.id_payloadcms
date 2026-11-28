@@ -1,4 +1,7 @@
 import type { CollectionAfterChangeHook, CollectionBeforeChangeHook, CollectionSlug } from 'payload'
+
+import { relationID } from '@/lib/platform/ids'
+
 import { withSequenceLock } from './numberSequence'
 
 const ACTIVITIES_SLUG = 'activities' as CollectionSlug
@@ -15,7 +18,7 @@ type BilledRecord = {
   amount?: unknown
 }
 
-/** Accepts both unpopulated relationship IDs and already-populated documents. */
+/** Menerima baik ID relasi maupun dokumen yang sudah di-populate. */
 const toIds = (value: unknown): string[] => {
   if (!Array.isArray(value)) {
     return []
@@ -45,8 +48,11 @@ const toNumber = (value: unknown): number => {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-/** INV/YEAR/NNNN, numbered per year. */
+/** INV/TAHUN/NNNN, bernomor per tahun. */
 export const generateInvoiceNumber: CollectionBeforeChangeHook = async ({ data, operation, req }) => {
+  if (operation === 'create' && !req.context?.trustedImport && data?.invoiceNumber) {
+    delete data.invoiceNumber
+  }
   if (operation === 'create' && !data?.invoiceNumber) {
     const year = new Date().getFullYear()
     data.invoiceNumber = await withSequenceLock(`invoice:${year}`, async () => {
@@ -66,19 +72,40 @@ export const generateInvoiceNumber: CollectionBeforeChangeHook = async ({ data, 
 }
 
 /**
- * Pulls approved + still-unbilled activities and expenses into the invoice and
- * derives subtotal / tax / total / balance. All monetary values are rounded to
- * two decimals; applying a retainer can never make a subtotal negative.
+ * Menghitung subtotal, pajak, total, dan saldo dari aktivitas serta pengeluaran
+ * yang disetujui pada perkara yang sama. Seluruh nilai dibulatkan dua desimal
+ * dan penerapan retainer tidak boleh membuat subtotal negatif.
  */
-export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data, req }) => {
+export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({
+  data,
+  originalDoc,
+  req,
+}) => {
   const activityIds = toIds(data?.billedActivities)
   const expenseIds = toIds(data?.billedExpenses)
 
+  let matterID = relationID(data?.matter ?? (originalDoc as { matter?: unknown } | undefined)?.matter)
+  if (!matterID && originalDoc?.id) {
+    try {
+      const saatIni = await req.payload.findByID({
+        collection: INVOICES_SLUG,
+        id: originalDoc.id,
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })
+      matterID = relationID((saatIni as { matter?: unknown } | null)?.matter)
+    } catch {
+      matterID = null
+    }
+  }
+
+  // Rincian faktur hanya dihitung bila berasal dari perkara yang sama.
   let activitiesAmount = 0
-  if (activityIds.length > 0) {
+  if (activityIds.length > 0 && matterID) {
     const { docs } = await req.payload.find({
       collection: ACTIVITIES_SLUG,
-      where: { id: { in: activityIds } },
+      where: { and: [{ id: { in: activityIds } }, { matter: { equals: matterID } }] } as never,
       limit: 1000,
       depth: 0,
       overrideAccess: true,
@@ -87,9 +114,10 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
 
     for (const doc of docs) {
       const activity = doc as BilledRecord
-      // Only approved activities are billable. Billing status is intentionally
-      // ignored here: after an invoice is sent, syncBillingStatus marks these
-      // same records as `invoiced`; re-saving the invoice must not zero it out.
+      // Hanya aktivitas berstatus Disetujui yang ditagihkan. Status penagihan
+      // sengaja tidak dipakai di sini karena setelah faktur dikirim hook akan
+      // menandainya sebagai `invoiced`; menyimpan ulang faktur tidak boleh
+      // menghilangkan nilai yang sudah tercatat.
       if (activity.approvalStatus === 'approved') {
         activitiesAmount += toNumber(activity.durationHours) * toNumber(activity.appliedRate)
       }
@@ -97,10 +125,10 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
   }
 
   let expensesAmount = 0
-  if (expenseIds.length > 0) {
+  if (expenseIds.length > 0 && matterID) {
     const { docs } = await req.payload.find({
       collection: EXPENSES_SLUG,
-      where: { id: { in: expenseIds } },
+      where: { and: [{ id: { in: expenseIds } }, { matter: { equals: matterID } }] } as never,
       limit: 1000,
       depth: 0,
       overrideAccess: true,
@@ -109,7 +137,7 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
 
     for (const doc of docs) {
       const expense = doc as BilledRecord
-      // Same rationale as activities: relationship IDs define invoice membership.
+      // Alasan sama seperti aktivitas: keanggotaan faktur ditentukan relasi.
       if (expense.approvalStatus === 'approved') {
         expensesAmount += toNumber(expense.amount)
       }
@@ -136,7 +164,7 @@ export const calculateInvoiceTotals: CollectionBeforeChangeHook = async ({ data,
 
 const BILLABLE_INVOICE_STATUSES = new Set(['sent', 'partially_paid', 'paid'])
 
-/** Marks the source records as invoiced (or paid/reimbursed once settled). */
+/** Menandai catatan sumber sebagai ditagihkan atau lunas/dibayar ulang. */
 export const syncBillingStatus: CollectionAfterChangeHook = async ({ doc, req, context }) => {
   if (context?.skipBillingSync === true) {
     return doc
@@ -149,29 +177,30 @@ export const syncBillingStatus: CollectionAfterChangeHook = async ({ doc, req, c
 
   const activityIds = toIds(doc?.billedActivities)
   const expenseIds = toIds(doc?.billedExpenses)
+  const matterID = relationID((doc as { matter?: unknown } | null)?.matter)
   const isPaid = status === 'paid'
   const activityStatus: BillingStatus = isPaid ? 'paid' : 'invoiced'
   const expenseStatus: BillingStatus = isPaid ? 'reimbursed' : 'invoiced'
 
-  if (activityIds.length > 0) {
+  if (activityIds.length > 0 && matterID) {
     await req.payload.update({
       collection: ACTIVITIES_SLUG,
-      where: { id: { in: activityIds } },
+      where: { and: [{ id: { in: activityIds } }, { matter: { equals: matterID } }] } as never,
       data: { billingStatus: activityStatus } as never,
       overrideAccess: true,
       req,
-      context: { skipBillingSync: true },
+      context: { skipBillingSync: true, skipLegalBranchCheck: true },
     })
   }
 
-  if (expenseIds.length > 0) {
+  if (expenseIds.length > 0 && matterID) {
     await req.payload.update({
       collection: EXPENSES_SLUG,
-      where: { id: { in: expenseIds } },
+      where: { and: [{ id: { in: expenseIds } }, { matter: { equals: matterID } }] } as never,
       data: { billingStatus: expenseStatus } as never,
       overrideAccess: true,
       req,
-      context: { skipBillingSync: true },
+      context: { skipBillingSync: true, skipLegalBranchCheck: true },
     })
   }
 

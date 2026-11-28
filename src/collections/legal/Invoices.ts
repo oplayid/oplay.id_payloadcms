@@ -16,15 +16,29 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
-import type { CollectionConfig, CollectionSlug, PayloadRequest, Where } from 'payload'
+import { catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import {
+  legalClientFilterOptions,
+  legalMatterFilterOptions,
+} from '@/lib/legal/relationshipFilters'
+import { relationID } from '@/lib/platform/ids'
+import type {
+  Access,
+  CollectionConfig,
+  CollectionSlug,
+  FieldAccess,
+  PayloadRequest,
+  Where,
+} from 'payload'
 
 const slug = (value: string): CollectionSlug => value as CollectionSlug
+const TIDAK_ADA: Where = { id: { in: [] } } as Where
 
 type RolePredicate = (input: any) => unknown
 
 /**
- * Role helpers in this codebase may be authored either as `(user) => boolean`
- * or as Payload `Access`-style `({ req }) => boolean`. Accept both shapes.
+ * Pembantu peran ditulis dalam dua bentuk: `(user) => boolean` atau gaya
+ * `Access` Payload `({ req }) => boolean`. Keduanya diterima di sini.
  */
 const roleAllows = (predicate: RolePredicate, req: PayloadRequest): boolean => {
   if (!req.user) {
@@ -63,6 +77,9 @@ const isClientRole = (req: PayloadRequest): boolean =>
 const isInternalRole = (req: PayloadRequest): boolean =>
   canRequestAccessService(req, 'legal-cases')
 
+const financeAtauPimpinan = (req: PayloadRequest): boolean =>
+  isFinanceRole(req) || isPartner(req)
+
 const clientProfileId = (req: PayloadRequest): string | null => {
   if (!req.user) {
     return null
@@ -82,9 +99,9 @@ const clientProfileId = (req: PayloadRequest): string | null => {
 }
 
 const canSeeAll = (req: PayloadRequest): boolean =>
-  isFinanceRole(req) || isPartner(req) || isSeniorRole(req)
+  financeAtauPimpinan(req) || isSeniorRole(req)
 
-/** Seniors may touch only draft / sent invoices, including partial updates. */
+/** Pengacara senior hanya menyentuh faktur berstatus draf/terkirim. */
 const canSeniorUpdate = async (req: PayloadRequest, id: unknown, data: unknown): Promise<boolean> => {
   if (!isSeniorRole(req)) {
     return false
@@ -111,6 +128,56 @@ const canSeniorUpdate = async (req: PayloadRequest, id: unknown, data: unknown):
   }
 }
 
+const canReadInvoices: Access = ({ req }) => {
+  if (!req.user) {
+    return false
+  }
+  if (canSeeAll(req)) {
+    return true
+  }
+  const profileId = isClientRole(req) ? clientProfileId(req) : null
+  const nonDraft: Where = { status: { not_equals: 'draft' } }
+  if (profileId) {
+    const ownClient: Where = { client: { equals: profileId } }
+    return { and: [nonDraft, ownClient] }
+  }
+  if (isInternalRole(req)) {
+    return nonDraft
+  }
+  return false
+}
+
+/** Kolom ekonomi hanya boleh ditulis keuangan/pimpinan. */
+const onlyFinanceOrPartner: FieldAccess = ({ req }) => financeAtauPimpinan(req)
+
+/** Kolom turunan dihitung hook; tidak boleh diisi dari luar. */
+const onlySystem: FieldAccess = ({ req }) => Boolean(req.context?.trustedImport)
+
+/** Status dapat diubah senior hanya ke draf/terkirim. */
+const statusFieldAccess: FieldAccess = ({ req, siblingData }) => {
+  if (financeAtauPimpinan(req)) return true
+  if (!isSeniorRole(req)) return false
+  const requested = siblingData?.status
+  return typeof requested !== 'string' || requested === 'draft' || requested === 'sent'
+}
+
+/** Rincian tagihan harus berasal dari perkara yang sama pada faktur. */
+const filterLineItem = async ({
+  data,
+}: {
+  data: Record<string, unknown>
+}): Promise<Where> => {
+  const matterID = relationID(data?.matter)
+  if (!matterID) return TIDAK_ADA
+  return {
+    and: [
+      { approvalStatus: { equals: 'approved' } },
+      { billingStatus: { equals: 'unbilled' } },
+      { matter: { equals: matterID } },
+    ],
+  } as Where
+}
+
 export const Invoices: CollectionConfig = {
   slug: 'invoices',
   versions: true,
@@ -121,31 +188,15 @@ export const Invoices: CollectionConfig = {
   indexes: [{ fields: ['client', 'status'] }, { fields: ['matter', 'issueDate'] }],
   hooks: {
     beforeChange: [generateInvoiceNumber, calculateInvoiceTotals],
-    afterChange: [syncBillingStatus],
+    afterChange: [syncBillingStatus, catatPerubahanLegal('legal.invoice.changed')],
   },
   access: {
     admin: ({ req }) => isInternalRole(req),
-    create: ({ req }) => isFinanceRole(req) || isPartner(req),
-    read: ({ req }) => {
-      if (!req.user) {
-        return false
-      }
-      if (canSeeAll(req)) {
-        return true
-      }
-      const profileId = isClientRole(req) ? clientProfileId(req) : null
-      const nonDraft: Where = { status: { not_equals: 'draft' } }
-      if (profileId) {
-        const ownClient: Where = { client: { equals: profileId } }
-        return { and: [nonDraft, ownClient] }
-      }
-      if (isInternalRole(req)) {
-        return nonDraft
-      }
-      return false
-    },
+    create: ({ req }) => financeAtauPimpinan(req),
+    read: canReadInvoices,
+    readVersions: canReadInvoices,
     update: async ({ req, id, data }) => {
-      if (isFinanceRole(req) || isPartner(req)) {
+      if (financeAtauPimpinan(req)) {
         return true
       }
       return canSeniorUpdate(req, id, data)
@@ -159,53 +210,90 @@ export const Invoices: CollectionConfig = {
       unique: true,
       admin: { readOnly: true },
       index: true,
+      access: { create: onlySystem, update: () => false },
     },
     {
       name: 'client',
       type: 'relationship',
       relationTo: slug('contacts'),
       required: true,
+      filterOptions: legalClientFilterOptions,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
     {
       name: 'matter',
       type: 'relationship',
       relationTo: slug('matters'),
       required: true,
+      filterOptions: legalMatterFilterOptions,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
     {
       name: 'billedActivities',
       type: 'relationship',
       relationTo: slug('activities'),
       hasMany: true,
-      filterOptions: {
-        approvalStatus: { equals: 'approved' },
-        billingStatus: { equals: 'unbilled' },
-      },
+      filterOptions: filterLineItem,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
     {
       name: 'billedExpenses',
       type: 'relationship',
       relationTo: slug('expenses'),
       hasMany: true,
-      filterOptions: {
-        approvalStatus: { equals: 'approved' },
-        billingStatus: { equals: 'unbilled' },
-      },
+      filterOptions: filterLineItem,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
-    { name: 'manualAmount', type: 'number', defaultValue: 0 },
-    { name: 'retainerApplied', type: 'number', defaultValue: 0 },
+    {
+      name: 'manualAmount',
+      type: 'number',
+      defaultValue: 0,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
+    },
+    {
+      name: 'retainerApplied',
+      type: 'number',
+      defaultValue: 0,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
+    },
     { name: 'issueDate', type: 'date', required: true },
     { name: 'dueDate', type: 'date', required: true },
-    { name: 'subtotal', type: 'number', admin: { readOnly: true } },
-    { name: 'taxPercentage', type: 'number', defaultValue: 11 },
-    { name: 'taxAmount', type: 'number', admin: { readOnly: true } },
-    { name: 'totalAmount', type: 'number', admin: { readOnly: true } },
-    { name: 'balanceDue', type: 'number', admin: { readOnly: true } },
+    {
+      name: 'subtotal',
+      type: 'number',
+      admin: { readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
+    {
+      name: 'taxPercentage',
+      type: 'number',
+      defaultValue: 11,
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
+    },
+    {
+      name: 'taxAmount',
+      type: 'number',
+      admin: { readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
+    {
+      name: 'totalAmount',
+      type: 'number',
+      admin: { readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
+    {
+      name: 'balanceDue',
+      type: 'number',
+      admin: { readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
     {
       name: 'amountPaid',
       type: 'number',
       defaultValue: 0,
-      admin: { description: 'Payments received to date; drives balanceDue.' },
+      admin: { description: 'Jumlah pembayaran yang diterima; menentukan saldo.' },
+      access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
     {
       name: 'status',
@@ -213,6 +301,7 @@ export const Invoices: CollectionConfig = {
       options: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void'],
       defaultValue: 'draft',
       index: true,
+      access: { create: statusFieldAccess, update: statusFieldAccess },
     },
     branchField,
   ],

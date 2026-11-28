@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Container from "@/components/ui/Container";
 // Metadata saja: jangan meng-import registry server (mengandung blok getPayload)
 // ke dalam komponen klien. Lihat componentRegistryMeta.ts.
+import { translate } from "@/i18n/messages";
 import { COMPONENT_REGISTRY_META as COMPONENT_REGISTRY } from "./componentRegistryMeta";
 
 export default function VariantReferenceHub({
@@ -77,7 +78,7 @@ export default function VariantReferenceHub({
                     <span
                       className={`text-[10px] ${isSelected ? "text-white/80" : "text-(--theme-muted)"}`}
                     >
-                      {comp.category}
+                      {translate('id', comp.category)}
                     </span>
                   </div>
                   <span

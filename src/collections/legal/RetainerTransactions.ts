@@ -10,8 +10,13 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import { updateRetainerBalance, updateRetainerBalanceAfterDelete } from '@/hooks/legal/updateRetainerBalance'
-import { legalMatterFilterOptions } from '@/lib/legal/relationshipFilters'
+import {
+  legalClientFilterOptions,
+  legalMatterFilterOptions,
+  legalScopedFilterOptions,
+} from '@/lib/legal/relationshipFilters'
 import type { CollectionConfig, CollectionSlug, PayloadRequest } from 'payload'
 
 const slug = (value: string): CollectionSlug => value as CollectionSlug
@@ -83,8 +88,8 @@ export const RetainerTransactions: CollectionConfig = {
     { fields: ['client', 'transactionType'] },
   ],
   hooks: {
-    afterChange: [updateRetainerBalance],
-    afterDelete: [updateRetainerBalanceAfterDelete],
+    afterChange: [updateRetainerBalance, catatPerubahanLegal('legal.retainer.changed')],
+    afterDelete: [updateRetainerBalanceAfterDelete, catatPenghapusanLegal('legal.retainer.changed')],
   },
   access: {
     admin: ({ req }) => Boolean(req.user) && !isClientRole(req),
@@ -118,6 +123,7 @@ export const RetainerTransactions: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('contacts'),
       required: true,
+      filterOptions: legalClientFilterOptions,
     },
     {
       name: 'transactionType',
@@ -132,6 +138,7 @@ export const RetainerTransactions: CollectionConfig = {
       name: 'referenceInvoice',
       type: 'relationship',
       relationTo: slug('invoices'),
+      filterOptions: legalScopedFilterOptions,
     },
     {
       name: 'paymentMethod',

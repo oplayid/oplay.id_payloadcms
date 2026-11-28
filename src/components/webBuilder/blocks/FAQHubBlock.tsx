@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import Container from "@/components/ui/Container"; // (1) Mengimpor komponen Container terpusat
+import type { BlockSiteContext } from "@/components/webBuilder/CanvasRenderer";
+import { translate } from "@/i18n/messages";
 
 type FAQItem = {
   question: string;
@@ -22,10 +24,13 @@ type FAQHubData = {
 export default function FAQHubBlock({
   data,
   themeLayout,
+  siteContext,
 }: {
   data: FAQHubData;
   themeLayout?: string;
+  siteContext?: BlockSiteContext;
 }) {
+  const locale = siteContext?.locale;
   const [openIdx, setOpenIdx] = useState<number | null>(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [aiQuestion, setAiQuestion] = useState("");
@@ -49,7 +54,7 @@ export default function FAQHubBlock({
 
     setTimeout(() => {
       setAiAnswer(
-        `Hasil analisis Oplay Legal Copilot untuk "${aiQuestion}": Berdasarkan kerangka regulasi dan standar kepatuhan enterprise kami, hal ini diatur di bawah protokol isolasi data ketat oplay.id dengan enkripsi tingkat lanjut.`,
+        translate(locale, 'webbuilder.faq.aiResult', { question: aiQuestion }),
       );
       setIsThinking(false);
     }, 1000);
@@ -87,7 +92,7 @@ export default function FAQHubBlock({
             </span>
             <input
               type="text"
-              placeholder="Cari pertanyaan hukum, keamanan, atau sistem..."
+              placeholder={translate(locale, 'webbuilder.faq.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ borderRadius: "var(--theme-radius-btn)" }}
@@ -130,7 +135,7 @@ export default function FAQHubBlock({
               })
             ) : (
               <p className="font-sub text-center text-(--theme-muted) text-sm py-8">
-                Tidak ada pertanyaan yang sesuai dengan pencarian Anda.
+                {translate(locale, 'webbuilder.faq.empty')}
               </p>
             )}
           </div>
@@ -185,14 +190,13 @@ export default function FAQHubBlock({
                 style={{ borderRadius: "var(--theme-radius-btn)" }}
                 className="inline-block px-3 py-1 mb-3 text-[10px] font-semibold tracking-widest text-(--theme-muted) uppercase bg-white/5 border border-(--theme-border) font-sub"
               >
-                AI Copilot Assistant
+                {translate(locale, 'webbuilder.faq.aiBadge')}
               </span>
               <h3 className="font-heading text-xl font-medium text-(--theme-text) mb-2">
-                Belum Menemukan Jawaban yang Dicari?
+                {translate(locale, 'webbuilder.faq.aiTitle')}
               </h3>
               <p className="font-sub text-xs md:text-sm text-(--theme-muted) font-light mb-6">
-                Ajukan pertanyaan khusus langsung ke Oplay Legal Copilot untuk
-                analisis instan.
+                {translate(locale, 'webbuilder.faq.aiDescription')}
               </p>
 
               <div
@@ -201,7 +205,7 @@ export default function FAQHubBlock({
               >
                 <input
                   type="text"
-                  placeholder="Ketik pertanyaan hukum atau operasional..."
+                  placeholder={translate(locale, 'webbuilder.faq.aiPlaceholder')}
                   value={aiQuestion}
                   onChange={(e) => setAiQuestion(e.target.value)}
                   style={{ borderRadius: "var(--theme-radius-btn)" }}
@@ -213,7 +217,9 @@ export default function FAQHubBlock({
                   style={{ borderRadius: "var(--theme-radius-btn)" }}
                   className="px-6 py-3 text-xs font-medium uppercase tracking-wider text-(--theme-primary-text) bg-(--theme-primary) hover:opacity-90 transition-all disabled:opacity-50 font-sub shadow-sm"
                 >
-                  {isThinking ? "Menganalisis..." : "Tanya AI"}
+                  {isThinking
+                    ? translate(locale, 'webbuilder.faq.aiThinking')
+                    : translate(locale, 'webbuilder.faq.aiAsk')}
                 </button>
               </div>
 
@@ -223,7 +229,7 @@ export default function FAQHubBlock({
                   className="mt-6 p-4 bg-(--theme-bg)/90 border border-(--theme-border) text-left text-xs text-(--theme-text) leading-relaxed animate-fadeIn font-sub"
                 >
                   <div className="font-semibold text-(--theme-muted) mb-1 uppercase tracking-wider text-[10px] font-sub">
-                    Respon Oplay Copilot:
+                    {translate(locale, 'webbuilder.faq.aiResponseLabel')}
                   </div>
                   {aiAnswer}
                 </div>

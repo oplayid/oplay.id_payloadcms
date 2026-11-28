@@ -14,6 +14,11 @@ import {
 } from '@/access/legal/roles'
 import { hasWhiteLabelFeature } from '@/lib/platform/entitlements'
 import {
+  legalOrganizationTypeForTenantCategory,
+  TENANT_CATEGORIES,
+  tenantEntityGroupFor,
+} from '@/lib/platform/tenantKinds'
+import {
   IMPERSONATION_HEADER,
   applyImpersonationToUser,
 } from '@/lib/platform/impersonation'
@@ -359,6 +364,24 @@ describe('PaaS schema helpers', () => {
     expect(await readWhere(Branches, null)).toEqual(publicWhere)
     expect(await readWhere(Products, { id: 'user-a' })).toBe(true)
     expect(await readWhere(Branches, { id: 'user-a' })).toBe(true)
+  })
+
+  it('mengklasifikasikan tenant PaaS white-label dan dogfooding', () => {
+    expect(TENANT_CATEGORIES.map((entry) => entry.value)).toEqual([
+      'platform',
+      'law-firm',
+      'obh-nonprofit',
+      'umkm-catalog',
+      'company-profile',
+    ])
+    expect(tenantEntityGroupFor('platform')).toBe('platform')
+    expect(tenantEntityGroupFor('law-firm')).toBe('legal-entity')
+    expect(tenantEntityGroupFor('obh-nonprofit')).toBe('legal-entity')
+    expect(tenantEntityGroupFor('umkm-catalog')).toBe('business-entity')
+    expect(tenantEntityGroupFor('company-profile')).toBe('business-entity')
+    expect(legalOrganizationTypeForTenantCategory('law-firm')).toBe('lawfirm')
+    expect(legalOrganizationTypeForTenantCategory('obh-nonprofit')).toBe('legal-aid')
+    expect(legalOrganizationTypeForTenantCategory('company-profile')).toBeNull()
   })
 
   it('menghormati entitlement white-label dengan fallback aman untuk data lama', () => {

@@ -13,8 +13,9 @@ const eslintConfig = [
       // sudah lazim di repo ini sehingga diturunkan menjadi peringatan.
       'react/no-unescaped-entities': 'warn',
       'react/jsx-no-comment-textnodes': 'warn',
-      // Komponen dashboard lama memakai pola setState di effect.
-      'react-hooks/set-state-in-effect': 'warn',
+      // Pola hook berisiko harus nol: jangan diturunkan menjadi warning.
+      'react-hooks/set-state-in-effect': 'error',
+      'react-hooks/exhaustive-deps': 'error',
       'react-hooks/immutability': 'warn',
       '@typescript-eslint/no-unused-vars': [
         'warn',
@@ -30,6 +31,35 @@ const eslintConfig = [
       ],
     },
   },
+  ...[
+    {
+      id: 'legal',
+      dirs: ['@/collections/ecommerce/*', '@/collections/webBuilder/*', '../ecommerce/*', '../webBuilder/*'],
+    },
+    {
+      id: 'ecommerce',
+      dirs: ['@/collections/legal/*', '@/collections/webBuilder/*', '../legal/*', '../webBuilder/*'],
+    },
+    {
+      id: 'webbuilder',
+      dirs: ['@/collections/legal/*', '@/collections/ecommerce/*', '../legal/*', '../ecommerce/*'],
+    },
+  ].map(({ id, dirs }) => ({
+    files: [`src/collections/${id === 'webbuilder' ? 'webBuilder' : id}/**/*.ts`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: dirs,
+              message: `Core ${id} tidak boleh mengimpor koleksi layanan lain. Gunakan @/platform/bridges atau @/collections/shared.`,
+            },
+          ],
+        },
+      ],
+    },
+  })),
   {
     ignores: [
       '.next/',

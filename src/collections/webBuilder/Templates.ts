@@ -1,31 +1,33 @@
-import type { CollectionConfig } from 'payload'
+import { adminGroupLabel } from '@/i18n/adminGroups'
+import { slugField, type CollectionConfig } from 'payload'
 import { authenticated, superAdminOnly } from '@/access'
 import { getDynamicBlocks } from './blocks'
 import { templateFooterField, templateNavigationField } from './fields/siteChromeFields'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
+import { slugifyForPayload } from '@/lib/webbuilder/slug'
 
 /**
- * Template situs: kumpulan halaman siap pakai + navbar/footer + tema.
+ * Templat situs: kumpulan halaman siap pakai, bilah navigasi/bawah, dan tema.
  *
- * Dibuat oleh superadmin, lalu diterapkan ke tenant lewat endpoint
+ * Dibuat oleh pengelola platform, lalu diterapkan ke ruang kerja lewat endpoint
  * `POST /api/tenants/:id/apply-template`. Tidak ada komponen yang dilarang —
- * template hanya titik awal, tenant tetap bebas mengubah semuanya.
+ * templat hanya titik awal, ruang kerja tetap bebas mengubah semuanya.
  */
 export const Templates: CollectionConfig = {
   slug: 'templates',
   labels: {
-    singular: 'Template Situs',
-    plural: 'Template Situs',
+    singular: 'Templat situs',
+    plural: 'Templat situs',
   },
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'slug', 'category', 'updatedAt'],
     description:
-      'Halaman awal yang bisa disalin ke tenant baru. Setelah diterapkan, halaman menjadi milik tenant dan bebas diubah.',
+      'Halaman awal yang bisa disalin ke ruang kerja baru. Setelah diterapkan, halaman menjadi milik ruang kerja dan bebas diubah.',
   },
   access: {
-    // Tenant perlu membaca daftar template untuk memilih starter.
+    // Ruang kerja perlu membaca daftar templat untuk memilih titik awal.
     read: authenticated,
     create: superAdminOnly,
     update: superAdminOnly,
@@ -34,9 +36,9 @@ export const Templates: CollectionConfig = {
   hooks: {
     afterChange: [
       async () => {
-        // Template tidak dipakai saat render, tapi daftar picker di admin
+        // Templat tidak dipakai saat render, tetapi daftar pilihan di admin
         // memakai cache yang sama dengan koleksi lain.
-        await invalidateContent([CACHE_TAGS.pages])
+        await emitServiceEvent('webbuilder.template.changed')
       },
     ],
   },
@@ -45,28 +47,34 @@ export const Templates: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Template',
+      label: 'Nama templat',
       admin: { description: 'Contoh: Company Profile, UMKM Toko Online, Undangan Pernikahan.' },
     },
-    {
-      name: 'slug',
-      type: 'text',
-      required: true,
-      unique: true,
-      index: true,
-      label: 'Slug Template',
-      admin: { description: 'Huruf kecil dan tanda hubung, contoh: company-profile.' },
-    },
+    slugField({
+      useAsSlug: 'name',
+      slugify: slugifyForPayload,
+      overrides: (field) => {
+        const text = field.fields.find((item) => item.type === 'text' && item.name === 'slug')
+        if (text?.type === 'text') {
+          text.label = 'Slug templat'
+          text.admin = {
+            ...text.admin,
+            description: 'Huruf kecil dan tanda hubung, contoh: company-profile.',
+          }
+        }
+        return field
+      },
+    }),
     {
       name: 'category',
       type: 'select',
       label: 'Kategori',
       defaultValue: 'business',
       options: [
-        { label: 'Bisnis & Company Profile', value: 'business' },
-        { label: 'UMKM & Toko', value: 'umkm' },
-        { label: 'Portofolio & Personal', value: 'portfolio' },
-        { label: 'Legal & Profesional', value: 'legal' },
+        { label: 'Bisnis & profil perusahaan', value: 'business' },
+        { label: 'UMKM & toko', value: 'umkm' },
+        { label: 'Portofolio & pribadi', value: 'portfolio' },
+        { label: 'Hukum & profesional', value: 'legal' },
         { label: 'Acara & Undangan', value: 'event' },
         { label: 'Lainnya', value: 'other' },
       ],
@@ -87,7 +95,7 @@ export const Templates: CollectionConfig = {
       name: 'themePreset',
       type: 'relationship',
       relationTo: 'themes',
-      label: 'Tema default',
+      label: 'Tema bawaan',
       admin: {
         description:
           'Slug tema yang diterapkan ke tenant. Tanpa overwrite, hanya dipakai bila tenant belum punya tema.',
@@ -97,11 +105,11 @@ export const Templates: CollectionConfig = {
       name: 'defaultLayoutMode',
       type: 'select',
       defaultValue: 'inherit',
-      label: 'Layout default halaman',
+      label: 'Tata letak halaman bawaan',
       options: [
-        { label: 'Ikuti layout situs (navbar/footer otomatis)', value: 'inherit' },
+        { label: 'Ikuti situs (bilah navigasi dan bawah otomatis)', value: 'inherit' },
         { label: 'Kanvas penuh (navbar/footer di dalam blok)', value: 'canvas' },
-        { label: 'Polos (tanpa navbar/footer)', value: 'bare' },
+        { label: 'Polos (tanpa bilah navigasi dan bawah)', value: 'bare' },
       ],
       admin: {
         description:
@@ -113,7 +121,7 @@ export const Templates: CollectionConfig = {
     {
       name: 'pages',
       type: 'array',
-      label: 'Halaman template',
+      label: 'Halaman templat',
       labels: { singular: 'Halaman', plural: 'Halaman' },
       admin: {
         description:
@@ -147,13 +155,13 @@ export const Templates: CollectionConfig = {
         {
           name: 'layoutMode',
           type: 'select',
-          label: 'Layout halaman',
+          label: 'Tata letak halaman',
           options: [
             { label: 'Ikuti template', value: 'inherit' },
             { label: 'Kanvas penuh', value: 'canvas' },
-            { label: 'Polos (tanpa navbar/footer)', value: 'bare' },
+            { label: 'Polos (tanpa bilah navigasi dan bawah)', value: 'bare' },
           ],
-          admin: { description: 'Kosongkan untuk memakai layout default template.' },
+          admin: { description: 'Kosongkan untuk memakai tata letak bawaan templat.' },
         },
         {
           name: 'blocks',

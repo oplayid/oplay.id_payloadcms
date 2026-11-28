@@ -2,7 +2,7 @@
 
 import { Check, LoaderCircle, ShieldAlert, StopCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 const MODULE_SCOPES = [
   { value: 'web-builder', label: 'Web Builder' },
@@ -38,20 +38,31 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const refresh = useCallback(async () => {
-    try {
-      const response = await fetch('/api/platform/impersonation', { cache: 'no-store' })
-      const data = (await response.json()) as { session?: ActiveSession | null; error?: string }
-      if (!response.ok) throw new Error(data.error || 'Gagal memeriksa sesi impersonasi.')
-      setSession(data.session ?? null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memeriksa sesi impersonasi.')
+  useEffect(() => {
+    let alive = true
+
+    fetch('/api/platform/impersonation', { cache: 'no-store' })
+      .then(async (response) => {
+        const data = (await response.json()) as {
+          session?: ActiveSession | null
+          error?: string
+        }
+        if (!response.ok) throw new Error(data.error || 'Gagal memeriksa sesi impersonasi.')
+        return data
+      })
+      .then((data) => {
+        if (alive) setSession(data.session ?? null)
+      })
+      .catch((err) => {
+        if (alive) {
+          setError(err instanceof Error ? err.message : 'Gagal memeriksa sesi impersonasi.')
+        }
+      })
+
+    return () => {
+      alive = false
     }
   }, [])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
 
   function toggleScope(scope: string) {
     setError('')

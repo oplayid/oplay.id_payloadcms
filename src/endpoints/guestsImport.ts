@@ -2,7 +2,7 @@ import { APIError, type PayloadRequest, type Where } from 'payload'
 import type { User } from '@/payload-types'
 import { userHasTenantAccess } from '@/access'
 import { getRequestBranchID, getUserServiceGrants } from '@/access/legal/roles'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { withTransaction } from '@/lib/webbuilder/transactions'
 import {
   GUEST_IMPORT_IMPORT_BATCH,
@@ -413,7 +413,7 @@ export async function guestImportEndpoint(req: PayloadRequest): Promise<Response
   })
 
   if (results.some((result) => result.status === 'created' || result.status === 'updated')) {
-    await invalidateContent([CACHE_TAGS.invitations])
+    await emitServiceEvent('webbuilder.invitation.changed')
   }
 
   return Response.json({ ok: true, dryRun: false, results, summary: summarize(results) })

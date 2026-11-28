@@ -5,6 +5,7 @@ import {
   SERVICE_MODULES,
   SERVICE_ROLE_FIELDS,
   SERVICE_SCOPE_FIELDS,
+  canManageTenant,
   effectiveTenantRole,
   type ServiceModule,
 } from '@/access/legal/roles'
@@ -37,7 +38,11 @@ type MirrorRow = Record<string, unknown> & {
   branch: string | null
 }
 
-const NO_SKIP = { skipMembershipSync: true, skipMirrorSync: true }
+const NO_SKIP = {
+  skipMembershipSync: true,
+  skipMirrorSync: true,
+  skipAuditLog: true,
+}
 
 function key(tenantID: string, branchID: string | null, role: string): string {
   return `${tenantID}:${branchID ?? ''}:${role}`
@@ -151,39 +156,41 @@ export async function syncMembershipsToUser({
     grantResult.docs as GrantDoc[],
   )
 
-  try {
-    await req.payload.update({
-      collection: 'users',
-      id: userID,
-      data: { tenants: rows } as never,
-      depth: 0,
-      overrideAccess: true,
-      req,
-      context: { ...NO_SKIP } as never,
-    })
-  } catch (error) {
-    req.payload.logger.warn(
-      `Gagal menyinkronkan mirror tenants untuk user ${userID}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    )
-  }
+  // Tulis langsung ke adapter database: proyeksi ini bukan input pengguna dan
+  // tidak boleh memicu validasi/filterOptions field yang dipakai UI. Kegagalan
+  // tetap menggagalkan transaksi induk karena JWT/plugin bergantung pada data ini.
+  await req.payload.db.updateOne({
+    collection: 'users',
+    id: userID,
+    data: { tenants: rows },
+    req,
+  })
 }
 
-/** Mirror `users.tenants[]` -> source of truth (membership/grant). */
-export async function syncUserToMemberships({
+/**
+ * Migrasi sekali pakai: `users.tenants[]` lama -> source of truth baru.
+ * Bukan bagian dari alur normal; proyektor normal selalu berjalan satu arah.
+ */
+export async function syncUserAccessRows({
   userID,
   entries,
   req,
   context,
+  strict = true,
 }: {
   userID: string
   entries: unknown[]
   req: PayloadRequest
   context?: Record<string, unknown>
+  /** Migrasi lama boleh melanjutkan walau satu baris gagal; dashboard tidak. */
+  strict?: boolean
 }): Promise<void> {
   if (req.context?.skipMirrorSync === true) return
-  const syncContext = { ...NO_SKIP, ...(context ?? {}) } as never
+  const syncContext: Record<string, unknown> = { ...NO_SKIP, ...(context ?? {}) }
+  // `createLocalReq` menyalin `context` ke objek `req` yang sama. Pakai req
+  // tersendiri untuk operasi kanonik agar flag DI DALAM tidak mengubah req
+  // pemanggil; proyeksi tetap dibangun ulang sekali di akhir fungsi ini.
+  const canonicalReq = { ...req, context: syncContext } as PayloadRequest
 
   const desiredMemberships = new Map<
     string,
@@ -231,23 +238,23 @@ export async function syncUserToMemberships({
   }
 
   const [existingMemberships, existingGrants] = await Promise.all([
-    req.payload.find({
+    canonicalReq.payload.find({
       collection: 'tenant-memberships',
       where: { user: { equals: userID } } as never,
       limit: 0,
       depth: 0,
       pagination: false,
       overrideAccess: true,
-      req,
+      req: canonicalReq,
     }),
-    req.payload.find({
+    canonicalReq.payload.find({
       collection: 'service-grants',
       where: { user: { equals: userID } } as never,
       limit: 0,
       depth: 0,
       pagination: false,
       overrideAccess: true,
-      req,
+      req: canonicalReq,
     }),
   ])
 
@@ -262,11 +269,19 @@ export async function syncUserToMemberships({
       effectiveTenantRole(doc as never) ?? 'member',
     )
     if (desiredMemberships.has(mKey)) continue
-    await req.payload.delete({
+    // Jangan menghapus keanggotaan di luar wewenang actor. Migrasi lama memakai
+    // context skip validation dan boleh membersihkan semua baris basi.
+    if (
+      syncContext.skipMembershipValidation !== true &&
+      !canManageTenant(req.user, tenantID, relationID(doc.branch))
+    ) {
+      continue
+    }
+    await canonicalReq.payload.delete({
       collection: 'tenant-memberships',
       id: String(doc.id),
       overrideAccess: true,
-      req,
+      req: canonicalReq,
       context: syncContext,
     })
   }
@@ -290,26 +305,27 @@ export async function syncUserToMemberships({
     }
     try {
       if (match?.id) {
-        await req.payload.update({
+        await canonicalReq.payload.update({
           collection: 'tenant-memberships',
           id: String(match.id),
           data: data as never,
           depth: 0,
           overrideAccess: true,
-          req,
+          req: canonicalReq,
           context: syncContext,
         })
       } else {
-        await req.payload.create({
+        await canonicalReq.payload.create({
           collection: 'tenant-memberships',
           data: data as never,
           depth: 0,
           overrideAccess: true,
-          req,
+          req: canonicalReq,
           context: syncContext,
         })
       }
     } catch (error) {
+      if (strict) throw error
       req.payload.logger.warn(
         `Gagal menyinkronkan membership ${mKey}: ${error instanceof Error ? error.message : String(error)}`,
       )
@@ -321,11 +337,17 @@ export async function syncUserToMemberships({
     const serviceKey = doc.module as ServiceModule | undefined
     if (!tenantID || !serviceKey) continue
     if (desiredGrants.has(`${tenantID}:${serviceKey}`)) continue
-    await req.payload.delete({
+    if (
+      syncContext.skipGrantValidation !== true &&
+      !canManageTenant(req.user, tenantID, relationID(doc.branch))
+    ) {
+      continue
+    }
+    await canonicalReq.payload.delete({
       collection: 'service-grants',
       id: String(doc.id),
       overrideAccess: true,
-      req,
+      req: canonicalReq,
       context: syncContext,
     })
   }
@@ -333,14 +355,14 @@ export async function syncUserToMemberships({
   // Grant selalu terikat ke membership aktif. Query ulang karena membership
   // baru saja dibuat pada loop di atas, sehingga `existingMemberships` sudah
   // basi dan tidak bisa dipakai sebagai sumber ID.
-  const refreshedMemberships = await req.payload.find({
+  const refreshedMemberships = await canonicalReq.payload.find({
     collection: 'tenant-memberships',
     where: { and: [{ user: { equals: userID } }, { status: { equals: 'active' } }] } as never,
     limit: 0,
     depth: 0,
     pagination: false,
     overrideAccess: true,
-    req,
+    req: canonicalReq,
   })
   const membershipForGrant = (tenant: string, branch: string | null): string | null => {
     const docs = refreshedMemberships.docs as MembershipDoc[]
@@ -374,29 +396,38 @@ export async function syncUserToMemberships({
     }
     try {
       if (match?.id) {
-        await req.payload.update({
+        await canonicalReq.payload.update({
           collection: 'service-grants',
           id: String(match.id),
           data: data as never,
           depth: 0,
           overrideAccess: true,
-          req,
+          req: canonicalReq,
           context: syncContext,
         })
       } else {
-        await req.payload.create({
+        await canonicalReq.payload.create({
           collection: 'service-grants',
           data: data as never,
           depth: 0,
           overrideAccess: true,
-          req,
+          req: canonicalReq,
           context: syncContext,
         })
       }
     } catch (error) {
+      if (strict) throw error
       req.payload.logger.warn(
         `Gagal menyinkronkan grant ${gKey}: ${error instanceof Error ? error.message : String(error)}`,
       )
     }
   }
+
+  // Tulis ke sumber kebenaran dulu, lalu bangun ulang proyeksi sekali saja.
+  if (req.context?.skipMirrorSync !== true) {
+    await syncMembershipsToUser({ userID, req })
+  }
 }
+
+/** Nama lama dipakai script migrasi sekali pakai. */
+export const migrateLegacyTenantsToMemberships = syncUserAccessRows

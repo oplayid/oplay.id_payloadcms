@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import type { CollectionConfig } from 'payload'
 import { isSuperAdmin } from '@/access'
 
@@ -5,10 +6,10 @@ export const AuditLogs: CollectionConfig = {
   slug: 'audit-logs',
   labels: { singular: 'Log Audit', plural: 'Log Audit' },
   admin: {
-    group: 'Platform',
+    group: adminGroupLabel('platform'),
     useAsTitle: 'action',
     defaultColumns: ['action', 'tenant', 'actor', 'createdAt'],
-    description: 'Jejak perubahan sensitif pada tenant, keanggotaan, dan impersonasi.',
+    description: 'Jejak perubahan sensitif pada ruang kerja, keanggotaan, dan akses sementara.',
   },
   access: {
     read: ({ req }) => isSuperAdmin(req.user),

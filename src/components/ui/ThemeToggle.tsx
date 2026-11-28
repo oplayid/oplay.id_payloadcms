@@ -1,18 +1,29 @@
 'use client'
 
 import { Moon, Sun } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
 import { cn } from '@/lib/legal/utils'
 
 const STORAGE_KEY = 'oplay-theme'
 
-export function ThemeToggle({ className }: { className?: string }) {
-  const [dark, setDark] = useState(false)
+function subscribeTheme(onStoreChange: () => void): () => void {
+  const observer = new MutationObserver(onStoreChange)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+  return () => observer.disconnect()
+}
 
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains('dark'))
-  }, [])
+function readDark(): boolean {
+  return document.documentElement.classList.contains('dark')
+}
+
+export function ThemeToggle({ className }: { className?: string }) {
+  const [override, setOverride] = useState<boolean | null>(null)
+  const storedDark = useSyncExternalStore(subscribeTheme, readDark, () => false)
+  const dark = override ?? storedDark
 
   function toggle() {
     const next = !dark
@@ -22,7 +33,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     } catch {
       // localStorage bisa diblokir; preferensi tetap berlaku untuk sesi ini.
     }
-    setDark(next)
+    setOverride(next)
   }
 
   return (

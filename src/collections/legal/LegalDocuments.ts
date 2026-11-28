@@ -9,8 +9,12 @@ import {
   isClient,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import {
+  legalMatterFilterOptions,
+  legalUserFilterOptions,
+} from '@/lib/legal/relationshipFilters'
 
-// The generated types do not know about Phase 1/2 collection slugs yet.
 const mattersRelation = 'matters' as never
 
 const setUploadedBy: FieldHook = ({ operation, req, value }) => {
@@ -66,9 +70,14 @@ export const LegalDocuments: CollectionConfig = {
   access: {
     create: canWriteDocument,
     read: canReadDocuments,
+    readVersions: canReadDocuments,
     update: canWriteDocument,
     delete: ({ req }) =>
       hasRequestServiceRole(req, 'legal-cases', ...LEGAL_LEADERSHIP_ROLES),
+  },
+  hooks: {
+    afterChange: [catatPerubahanLegal('legal.document.changed')],
+    afterDelete: [catatPenghapusanLegal('legal.document.changed')],
   },
   upload: {
     mimeTypes: [
@@ -84,6 +93,7 @@ export const LegalDocuments: CollectionConfig = {
       type: 'relationship',
       relationTo: mattersRelation,
       required: true,
+      filterOptions: legalMatterFilterOptions,
     },
     {
       name: 'documentCategory',
@@ -113,6 +123,7 @@ export const LegalDocuments: CollectionConfig = {
       admin: {
         readOnly: true,
       },
+      filterOptions: legalUserFilterOptions,
       hooks: {
         beforeChange: [setUploadedBy],
       },

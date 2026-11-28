@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { translate } from '@/i18n/messages'
 import { mediaUrl } from '@/lib/webbuilder/mediaUrl'
 
 export type CatalogProduct = {
@@ -24,7 +25,7 @@ type Props = {
     onlyFeatured?: boolean
   }
   siteContext?: { tenantID?: string; locale?: string }
-  /** Data dari fetch server (SSR). Saat kosong, view mengambil via REST untuk Live Preview. */
+  /** Data dari pengambilan peladen (SSR). Saat kosong, tampilan mengambil via REST untuk pratinjau langsung. */
   products?: CatalogProduct[]
 }
 
@@ -44,10 +45,16 @@ function categoryID(value: CategoryRef | undefined): string {
   return String(value)
 }
 
-function waLink(numberRaw: string | null | undefined, productName: string): string {
+function waLink(
+  numberRaw: string | null | undefined,
+  productName: string,
+  locale?: string,
+): string {
   const digits = (numberRaw || '').replace(/\D/g, '')
   if (!digits) return '#'
-  const text = encodeURIComponent(`Halo, saya tertarik dengan produk: ${productName}`)
+  const text = encodeURIComponent(
+    translate(locale, 'ecommerce.catalog.whatsappMessage', { name: productName }),
+  )
   return `https://wa.me/${digits}?text=${text}`
 }
 
@@ -63,8 +70,9 @@ const formatIDR = (n: number) =>
  * Dipakai oleh registry Live Preview agar paket Payload tidak masuk client bundle.
  */
 export default function CatalogGridBlockView({ data, siteContext, products: serverProducts }: Props) {
-  const title = data?.title || 'Katalog Produk'
-  const subtitle = data?.subtitle || 'Pilih produk dan hubungi kami via WhatsApp'
+  const locale = siteContext?.locale
+  const title = data?.title || translate(locale, 'ecommerce.catalog.title')
+  const subtitle = data?.subtitle || translate(locale, 'ecommerce.catalog.subtitle')
   const limit = typeof data?.limit === 'number' && data.limit > 0 ? Math.min(data.limit, 48) : 12
   const selectedCategory = categoryID(data?.category)
 
@@ -118,14 +126,21 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
         )
       })
       .catch(() => {
-        // Biarkan katalog kosong bila fetch gagal.
+        // Biarkan katalog kosong bila pengambilan gagal.
       })
 
     return () => {
       active = false
       controller.abort()
     }
-  }, [key, limit, serverProducts, siteContext?.tenantID, data?.category, data?.onlyFeatured])
+  }, [
+    key,
+    limit,
+    selectedCategory,
+    serverProducts,
+    siteContext?.tenantID,
+    data?.onlyFeatured,
+  ])
 
   return (
     <section className="py-12 px-4 max-w-6xl mx-auto">
@@ -134,7 +149,9 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
         <p className="text-muted-foreground mt-2">{subtitle}</p>
       </div>
       {products.length === 0 ? (
-        <p className="text-center text-muted-foreground">Belum ada produk.</p>
+        <p className="text-center text-muted-foreground">
+          {translate(locale, 'ecommerce.catalog.empty')}
+        </p>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {products.map((p) => {
@@ -149,7 +166,7 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
             const price = p.price ?? 0
             const hasDiscount =
               typeof p.discountPrice === 'number' && p.discountPrice > 0 && p.discountPrice < price
-            const wa = waLink(p.whatsappNumber, p.name)
+            const wa = waLink(p.whatsappNumber, p.name, locale)
             return (
               <div key={p.id} className="rounded-lg border overflow-hidden flex flex-col">
                 {imgUrl ? (
@@ -173,16 +190,18 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
                     ) : price > 0 ? (
                       <span className="font-semibold">{formatIDR(price)}</span>
                     ) : (
-                      <span className="text-muted-foreground">Harga hubungi kami</span>
+                      <span className="text-muted-foreground">
+                        {translate(locale, 'ecommerce.catalog.priceOnRequest')}
+                      </span>
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    Status:{' '}
+                    {translate(locale, 'ecommerce.catalog.statusLabel')}:{' '}
                     {p.stockStatus === 'out-of-stock'
-                      ? 'Habis'
+                      ? translate(locale, 'ecommerce.catalog.status.outOfStock')
                       : p.stockStatus === 'pre-order'
-                        ? 'Pre-order'
-                        : 'Tersedia'}
+                        ? translate(locale, 'ecommerce.catalog.status.preOrder')
+                        : translate(locale, 'ecommerce.catalog.status.inStock')}
                   </div>
                   <a
                     href={wa}
@@ -190,7 +209,7 @@ export default function CatalogGridBlockView({ data, siteContext, products: serv
                     rel="noopener noreferrer"
                     className="mt-auto inline-flex justify-center rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground"
                   >
-                    Pesan via WhatsApp
+                    {translate(locale, 'ecommerce.catalog.whatsappButton')}
                   </a>
                 </div>
               </div>

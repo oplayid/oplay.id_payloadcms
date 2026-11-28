@@ -1,7 +1,8 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { catalogEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -10,7 +11,7 @@ export const Products: CollectionConfig = {
     plural: 'Produk',
   },
   admin: {
-    group: 'E-Commerce Catalog',
+    group: adminGroupLabel('ecommerce'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'category', 'price', 'stockStatus', 'isFeatured', 'tenant'],
     description: 'Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).',
@@ -63,23 +64,23 @@ export const Products: CollectionConfig = {
     ],
     afterChange: [
       async () => {
-        await invalidateContent([CACHE_TAGS.products])
+        await emitServiceEvent('ecommerce.product.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Abaikan: pembatalan masih ditangani oleh peristiwa layanan.
         }
       },
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.products])
+        await emitServiceEvent('ecommerce.product.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Abaikan: pembatalan masih ditangani oleh peristiwa layanan.
         }
       },
     ],

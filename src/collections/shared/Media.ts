@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import type { CollectionConfig } from 'payload'
 import { sharedAssetEditorAccess } from '@/access'
 import { branchField } from './branchField'
@@ -5,7 +6,7 @@ import { branchField } from './branchField'
 export const Media: CollectionConfig = {
   slug: 'media',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
   },
   access: {
     read: () => true,

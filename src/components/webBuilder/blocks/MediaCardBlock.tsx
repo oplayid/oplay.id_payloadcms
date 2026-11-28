@@ -3,6 +3,8 @@
 import React, { useRef } from "react";
 import Link from "next/link";
 import Container from "@/components/ui/Container"; // (1) Mengimpor komponen Container terpusat
+import type { BlockSiteContext } from "@/components/webBuilder/CanvasRenderer";
+import { translate } from "@/i18n/messages";
 import { mediaUrl, mediaSrcSet, type MediaLike } from '@/lib/webbuilder/mediaUrl';
 
 type MediaItem = {
@@ -26,9 +28,11 @@ type MediaCardData = {
 export default function MediaCardBlock({
   data,
   themeLayout,
+  siteContext,
 }: {
   data: MediaCardData;
   themeLayout?: string;
+  siteContext?: BlockSiteContext;
 }) {
   return (
     <section className="w-full py-20">
@@ -57,7 +61,7 @@ export default function MediaCardBlock({
         {/* GRID KARTU MEDIA MINIMALIS */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {data.items.map((item, idx) => (
-            <MediaCard key={idx} item={item} />
+            <MediaCard key={idx} item={item} locale={siteContext?.locale} />
           ))}
         </div>
       </Container>
@@ -66,7 +70,7 @@ export default function MediaCardBlock({
 }
 
 // Komponen Pendukung
-function MediaCard({ item }: { item: MediaItem }) {
+function MediaCard({ item, locale }: { item: MediaItem; locale?: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const handleMouseEnter = () => {
@@ -150,7 +154,7 @@ function MediaCard({ item }: { item: MediaItem }) {
 
         {item.href && (
           <div className="mt-6 flex items-center text-xs font-medium text-(--theme-text) tracking-wider uppercase font-sub">
-            <span>Lihat Detail</span>
+            <span>{translate(locale, 'common.detailLong')}</span>
             <span className="ml-2 transition-transform duration-300">→</span>
           </div>
         )}

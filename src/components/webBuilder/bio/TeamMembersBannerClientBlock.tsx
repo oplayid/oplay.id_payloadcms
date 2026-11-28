@@ -66,7 +66,10 @@ function normalizeInlineMembers(data: BannerBlockData): BannerMemberItem[] {
 
 function useCollectionMembers(data: BannerBlockData, siteContext?: BlockSiteContext) {
   const inline = useMemo(() => normalizeInlineMembers(data), [data])
-  const [resolved, setResolved] = useState<BannerMemberItem[]>(inline)
+  const [clientList, setClientList] = useState<{
+    key: string
+    items: BannerMemberItem[]
+  } | null>(null)
 
   const isCollection = data?.dataSource === 'collection'
   const config = useMemo(() => readHighlightConfigLocal(data), [data])
@@ -82,22 +85,32 @@ function useCollectionMembers(data: BannerBlockData, siteContext?: BlockSiteCont
         limit: config.limit ?? 12,
         ids: config.ids || null,
       }),
-    [config.category, config.ids, config.limit, config.mode, isCollection, siteContext?.locale, siteContext?.tenantID],
+    [
+      config.category,
+      config.ids,
+      config.limit,
+      config.mode,
+      isCollection,
+      siteContext?.locale,
+      siteContext?.tenantID,
+    ],
   )
 
+  // Kunci render pertama dipakai untuk render sisi peladen; setelah penyunting mengubah konfigurasi,
+  // daftar sisi klien yang sudah diambil dipakai sampai pengambilan data selesai.
+  const [initialKey] = useState(key)
+  const resolved = !isCollection
+    ? inline
+    : clientList?.key === key
+      ? clientList.items
+      : key === initialKey
+        ? inline
+        : []
+
   useEffect(() => {
-    if (!isCollection) {
-      setResolved(inline)
-      return
-    }
-
-    if (!siteContext?.tenantID || typeof window === 'undefined') {
-      setResolved([])
-      return
-    }
-
-    let active = true
-    const controller = new AbortController()
+    if (!isCollection) return
+    if (!siteContext?.tenantID || typeof window === 'undefined') return
+    if (clientList?.key === key) return
 
     const manualIds = config.mode === 'manual' ? (config.ids || []) : null
     const limit = manualIds && manualIds.length > 0 ? manualIds.length : (config.limit ?? 12)
@@ -122,6 +135,8 @@ function useCollectionMembers(data: BannerBlockData, siteContext?: BlockSiteCont
       })
     }
 
+    let active = true
+    const controller = new AbortController()
     fetch(`/api/members?${params.toString()}`, {
       credentials: 'include',
       signal: controller.signal,
@@ -144,20 +159,29 @@ function useCollectionMembers(data: BannerBlockData, siteContext?: BlockSiteCont
           status: typeof doc?.status === 'string' ? doc.status : null,
           photo: (doc?.cover ?? null) as BannerMemberItem['photo'],
         }))
-        setResolved(items.filter((item) => item.fullName))
+        setClientList({ key, items: items.filter((item) => item.fullName) })
       })
       .catch(() => {
-        if (active) setResolved([])
+        if (active) setClientList({ key, items: [] })
       })
 
     return () => {
       active = false
       controller.abort()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [
+    clientList?.key,
+    config.category,
+    config.ids,
+    config.limit,
+    config.mode,
+    isCollection,
+    key,
+    siteContext?.locale,
+    siteContext?.tenantID,
+  ])
 
-  return isCollection ? resolved : inline
+  return resolved
 }
 
 export default function TeamMembersBannerClientBlock({

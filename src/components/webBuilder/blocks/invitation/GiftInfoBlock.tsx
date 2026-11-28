@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { translate } from '@/i18n/messages'
 import {
   InvitationBlockProps,
   InvitationOnlyNotice,
@@ -150,10 +151,8 @@ export default function GiftInfoBlock({
                     onClick={() => handleCopy(index, String(gift.accountNumber || ''))}
                     aria-label={
                       copied
-                        ? locale === 'en'
-                          ? 'Number copied'
-                          : 'Nomor tersalin'
-                        : data.copyLabel || 'Salin nomor'
+                        ? translate(locale, 'webbuilder.invitation.numberCopied')
+                        : data.copyLabel || translate(locale, 'webbuilder.invitation.copyNumber')
                     }
                     className={`inline-flex shrink-0 items-center gap-2 border px-3 py-2 text-[11px] font-semibold transition ${
                       copied

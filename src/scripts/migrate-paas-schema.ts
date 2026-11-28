@@ -14,7 +14,7 @@ import { getPayload } from 'payload'
 
 import config from '../payload.config'
 import { DEFAULT_ENTITLEMENTS } from '../lib/platform/entitlements'
-import { syncUserToMemberships } from '../lib/platform/membershipMirror'
+import { migrateLegacyTenantsToMemberships } from '../lib/platform/membershipMirror'
 
 async function main() {
   const payload = await getPayload({ config })
@@ -71,10 +71,11 @@ async function main() {
   for (const user of users.docs as unknown as Array<Record<string, unknown> & { id: string }>) {
     const entries = Array.isArray(user.tenants) ? user.tenants : []
     if (entries.length === 0) continue
-    await syncUserToMemberships({
+    await migrateLegacyTenantsToMemberships({
       userID: user.id,
       entries,
       req: req as never,
+      strict: false,
       context: {
         skipMembershipValidation: true,
         skipGrantValidation: true,

@@ -3,6 +3,7 @@
 import React from 'react'
 import type { BlockSiteContext } from '@/components/webBuilder/CanvasRenderer'
 import Container from '@/components/ui/Container'
+import { translate } from '@/i18n/messages'
 import { mediaAlt, mediaSrcSet, mediaUrl, type MediaLike } from '@/lib/webbuilder/mediaUrl'
 import { getRoutablePath } from '@/lib/webbuilder/routableCollections'
 import { siteHref } from '@/lib/webbuilder/urls'
@@ -137,7 +138,9 @@ export default function TeamMembersBannerView({
               </h3>
             </div>
           ) : null}
-          <p className="text-center text-sm text-(--theme-muted)">Belum ada anggota untuk ditampilkan.</p>
+          <p className="text-center text-sm text-(--theme-muted)">
+            {translate(siteContext?.locale, 'webbuilder.team.empty')}
+          </p>
         </Container>
       </section>
     )

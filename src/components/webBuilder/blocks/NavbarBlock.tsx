@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSite } from "@/components/webBuilder/SiteProvider";
+import { translate } from "@/i18n/messages";
 import { mediaUrl, mediaSrcSet } from '@/lib/webbuilder/mediaUrl';
 
 type NavbarBlockData = {
@@ -226,7 +227,7 @@ export default function NavbarBlock({ data }: { data: NavbarBlockData }) {
         onClick={() => {
           setIsMobileMenuOpen((prev) => !prev);
         }}
-        aria-label="Toggle Mobile Menu"
+        aria-label={translate(site.locale, 'common.toggleMobileMenu')}
       >
         <div className="relative w-5 h-4 flex flex-col justify-between items-center overflow-hidden">
           <span
@@ -419,7 +420,7 @@ export default function NavbarBlock({ data }: { data: NavbarBlockData }) {
               type="button"
               className="md:hidden flex items-center justify-center w-12 h-12 text-(--theme-text) text-2xl font-bold bg-transparent border-0 cursor-pointer select-none touch-manipulation"
               onClick={() => setIsMobileMenuOpen(true)}
-              aria-label="Open Mobile Menu"
+              aria-label={translate(site.locale, 'common.openMobileMenu')}
             >
               ☰
             </button>
@@ -769,7 +770,7 @@ export default function NavbarBlock({ data }: { data: NavbarBlockData }) {
                     switchLanguage(currentLang === "id" ? "en" : "id")
                   }
                   className="px-2.5 py-1 text-[10px] font-mono uppercase bg-white/10 hover:bg-white/25 rounded-full transition-colors cursor-pointer text-gray-200 flex items-center gap-1"
-                  title="Ganti Bahasa"
+                  title={translate(site.locale, 'common.switchLanguage')}
                 >
                   {/* Mengganti ikon berdasarkan bahasa saat ini */}
                   {currentLang === "id" ? "🇮🇩 ID" : "🏴󠁧󠁢󠁥󠁮󠁧󠁿 EN"}
@@ -792,7 +793,7 @@ export default function NavbarBlock({ data }: { data: NavbarBlockData }) {
                   type="button"
                   onClick={() => setIsIslandExpanded(!isIslandExpanded)}
                   className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-xs text-white transition-transform cursor-pointer active:scale-95"
-                  aria-label="Toggle Dynamic Island Menu"
+                  aria-label={translate(site.locale, 'common.toggleExpandedMenu')}
                 >
                   {isIslandExpanded ? "✕" : "☰"}
                 </button>
@@ -958,7 +959,7 @@ export default function NavbarBlock({ data }: { data: NavbarBlockData }) {
             <button
               onClick={() => setIsMobileMenuOpen(false)}
               className="self-end text-(--theme-text)/80 hover:text-(--theme-text) text-lg p-2 cursor-pointer"
-              aria-label="Close Menu"
+              aria-label={translate(site.locale, 'common.closeMenu')}
             >
               ✕
             </button>

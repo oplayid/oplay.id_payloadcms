@@ -1,4 +1,5 @@
 // src/collections/Tenants.ts
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import {
   isSuperAdmin,
@@ -10,10 +11,19 @@ import {
   isRequestTenantOwner,
   LEGAL_ORGANIZATION_LABELS,
   LEGAL_ORGANIZATION_TYPES,
+  SERVICE_MODULE_LABELS,
+  SERVICE_MODULES,
 } from '@/access/legal/roles'
 import type { User } from '@/payload-types'
 import { isPlatformSubdomain } from '@/lib/webbuilder/urls'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
+import {
+  legalOrganizationTypeForTenantCategory,
+  TENANT_CATEGORIES,
+  TENANT_ENTITY_GROUPS,
+  TENANT_ENTITY_GROUP_LABELS,
+  tenantEntityGroupFor,
+} from '@/lib/platform/tenantKinds'
 import { footerField, navigationField } from '../webBuilder/fields/siteChromeFields'
 import { applyTemplateToTenant } from '@/lib/webbuilder/applyTemplate'
 import { withTransaction } from '@/lib/webbuilder/transactions'
@@ -56,6 +66,7 @@ type TenantData = {
   isRootPlatform?: boolean | null
   enabledModules?: unknown
   legalOrganizationType?: string | null
+  workspaceCategory?: string | null
   customDomains?: CustomDomainEntry[] | null
   branding?: TenantBrandingData | null
   whiteLabel?: unknown
@@ -66,7 +77,7 @@ type TenantData = {
 export const Tenants: CollectionConfig = {
   slug: 'tenants',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'slug', 'isRootPlatform', 'status', 'updatedAt'],
   },
@@ -171,9 +182,18 @@ export const Tenants: CollectionConfig = {
           next.isRootPlatform = true
           effective.isRootPlatform = true
           effective.type = effective.type || 'platform'
+          // Perusahaan penyelenggara platform adalah tenant pertama (dogfooding).
+          next.workspaceCategory = 'platform'
+          effective.workspaceCategory = 'platform'
         } else {
           next.isRootPlatform = false
           effective.isRootPlatform = false
+          if (effective.workspaceCategory === 'platform') {
+            throw new APIError(
+              'Kategori "Platform / internal" hanya dipakai tenant platform/induk.',
+              400,
+            )
+          }
         }
 
         // Normalisasi handle. Tenant root memakai domain platform dan tidak
@@ -201,7 +221,7 @@ export const Tenants: CollectionConfig = {
         }
 
         if (operation === 'create' && !wantsRoot && !isValidTenantSlug(effective.slug)) {
-          throw new APIError('Slug tenant wajib diisi dan valid.', 400)
+          throw new APIError('Slug ruang kerja wajib diisi dan valid.', 400)
         }
 
         // Hanya boleh ada satu tenant root aktif.
@@ -227,7 +247,7 @@ export const Tenants: CollectionConfig = {
             (tenant) => tenant.status !== 'suspended',
           )
           if (activeRoot && wantsRoot) {
-            throw new APIError('Hanya boleh ada satu tenant platform/root yang aktif.', 400)
+            throw new APIError('Hanya boleh ada satu ruang kerja platform/induk yang aktif.', 400)
           }
           if (wasRoot && !wantsRoot && !activeRoot) {
             throw new APIError(
@@ -236,7 +256,7 @@ export const Tenants: CollectionConfig = {
             )
           }
           if (wasRoot && next.status === 'suspended') {
-            throw new APIError('Tenant platform/root tidak boleh ditangguhkan.', 400)
+            throw new APIError('Ruang kerja platform/induk tidak boleh ditangguhkan.', 400)
           }
         }
 
@@ -255,7 +275,7 @@ export const Tenants: CollectionConfig = {
           })
 
           if (duplicateSlug.docs.length > 0) {
-            throw new APIError('Slug tenant sudah dipakai.', 400)
+            throw new APIError('Slug ruang kerja sudah dipakai.', 400)
           }
 
           if (!wantsRoot) {
@@ -318,12 +338,12 @@ export const Tenants: CollectionConfig = {
             }
             if (isPlatformSubdomain(entry.domain) || isReservedPlatformHost(entry.domain)) {
               throw new APIError(
-                `Domain "${entry.domain}" adalah subdomain/host platform dan harus memakai slug tenant.`,
+                `Domain "${entry.domain}" adalah subdomain/host platform dan harus memakai slug ruang kerja.`,
                 400,
               )
             }
             if (seen.has(entry.domain)) {
-              throw new APIError(`Domain "${entry.domain}" duplikat dalam tenant ini.`, 400)
+              throw new APIError(`Domain "${entry.domain}" duplikat dalam ruang kerja ini.`, 400)
             }
             seen.add(entry.domain)
 
@@ -342,12 +362,12 @@ export const Tenants: CollectionConfig = {
             })
 
             if (duplicateDomain.docs.length > 0) {
-              throw new APIError(`Domain "${entry.domain}" sudah dipakai tenant lain.`, 400)
+              throw new APIError(`Domain "${entry.domain}" sudah dipakai ruang kerja lain.`, 400)
             }
           }
 
           if (primaryCount > 1) {
-            throw new APIError('Hanya boleh ada satu custom domain primary per tenant.', 400)
+            throw new APIError('Hanya boleh ada satu domain kustom utama per ruang kerja.', 400)
           }
           if (domains.length > 0 && primaryCount === 0) {
             domains[0].isPrimary = true
@@ -371,13 +391,16 @@ export const Tenants: CollectionConfig = {
           next.customDomains.length > 0 &&
           !hasWhiteLabelFeature(effective, 'customDomain')
         ) {
-          throw new APIError('Custom domain tidak tersedia pada entitlement tenant ini.', 400)
+          throw new APIError('Domain kustom tidak tersedia pada hak akses ruang kerja ini.', 400)
         }
         if (
           next.branding?.hidePlatformCredit === true &&
           !hasWhiteLabelFeature(effective, 'hidePlatformCredit')
         ) {
-          throw new APIError('Menyembunyikan kredit platform tidak tersedia pada tenant ini.', 400)
+          throw new APIError(
+            'Menyembunyikan kredit platform tidak tersedia pada ruang kerja ini.',
+            400,
+          )
         }
         const codeInjection = effective.codeInjection as
           | { customCss?: unknown; customJs?: unknown }
@@ -386,15 +409,38 @@ export const Tenants: CollectionConfig = {
           (codeInjection?.customCss || codeInjection?.customJs) &&
           !hasWhiteLabelFeature(effective, 'customCode')
         ) {
-          throw new APIError('Custom CSS/JS tidak tersedia pada entitlement tenant ini.', 400)
+          throw new APIError('CSS/JS kustom tidak tersedia pada hak akses ruang kerja ini.', 400)
         }
         const whiteLabel = effective.whiteLabel as { email?: unknown } | undefined
         if (whiteLabel?.email && !hasWhiteLabelFeature(effective, 'customEmailBranding')) {
-          throw new APIError('Branding email tidak tersedia pada entitlement tenant ini.', 400)
+          throw new APIError(
+            'Penandaan surat elektronik tidak tersedia pada hak akses ruang kerja ini.',
+            400,
+          )
         }
 
-        // Layanan Legal memerlukan kategori organisasi sebelum role utama
-        // (managing partner / direktur) dapat diberikan.
+        // Kategori ruang kerja menentukan bentuk entitas: firma/LBH-OBH adalah
+        // badan hukum, UMKM/CV/PT adalah badan usaha. Untuk badan hukum, kategori
+        // organisasi hukum dapat diturunkan otomatis sebelum validasi role.
+        const categoryLegalType = legalOrganizationTypeForTenantCategory(
+          effective.workspaceCategory,
+        )
+        if (categoryLegalType && !effective.legalOrganizationType) {
+          next.legalOrganizationType = categoryLegalType
+          effective.legalOrganizationType = categoryLegalType
+        } else if (
+          categoryLegalType &&
+          effective.legalOrganizationType &&
+          effective.legalOrganizationType !== categoryLegalType
+        ) {
+          throw new APIError(
+            'Kategori ruang kerja tidak cocok dengan kategori organisasi hukum yang dipilih.',
+            400,
+          )
+        }
+
+        // Layanan hukum memerlukan kategori organisasi sebelum peran utama
+        // (mitra pengelola atau direktur) dapat diberikan.
         const activeModules = Array.isArray(effective.enabledModules)
           ? effective.enabledModules.map(String)
           : typeof effective.enabledModules === 'string'
@@ -402,7 +448,7 @@ export const Tenants: CollectionConfig = {
             : []
         if (activeModules.includes('legal-cases') && !effective.legalOrganizationType) {
           throw new APIError(
-            'Pilih kategori organisasi Legal (Firma Hukum atau LBH/OBH) sebelum mengaktifkan modul Legal Cases.',
+            'Pilih kategori organisasi hukum (Firma Hukum atau LBH/OBH) sebelum mengaktifkan modul Legal Management.',
             400,
           )
         }
@@ -410,7 +456,7 @@ export const Tenants: CollectionConfig = {
           effective.legalOrganizationType &&
           !(LEGAL_ORGANIZATION_TYPES as readonly string[]).includes(effective.legalOrganizationType)
         ) {
-          throw new APIError('Kategori organisasi Legal tidak dikenal.', 400)
+          throw new APIError('Kategori organisasi hukum tidak dikenal.', 400)
         }
 
         return next
@@ -469,7 +515,7 @@ export const Tenants: CollectionConfig = {
                   overrideAccess: true,
                   req,
                 })
-                await invalidateContent([CACHE_TAGS.branches])
+                await emitServiceEvent('shared.branch.changed')
               }
             } catch (e) {
               req.payload.logger.error(
@@ -478,7 +524,7 @@ export const Tenants: CollectionConfig = {
             }
           }
         }
-        await invalidateContent([CACHE_TAGS.tenants])
+        await emitServiceEvent('shared.tenant.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
@@ -489,12 +535,7 @@ export const Tenants: CollectionConfig = {
     ],
     afterDelete: [
       async ({ id, req }) => {
-        await invalidateContent([
-          CACHE_TAGS.tenants,
-          CACHE_TAGS.pages,
-          CACHE_TAGS.redirects,
-          CACHE_TAGS.branches,
-        ])
+        await emitServiceEvent('shared.tenant.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
@@ -523,7 +564,7 @@ export const Tenants: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Tenant / Brand',
+      label: 'Nama ruang kerja / merek',
     },
     {
       name: 'slug',
@@ -531,7 +572,7 @@ export const Tenants: CollectionConfig = {
       required: true,
       unique: true,
       index: true,
-      label: 'Handle Tenant',
+      label: 'Penanda ruang kerja',
       access: {
         create: superAdminFieldOnly,
         update: superAdminFieldOnly,
@@ -549,7 +590,7 @@ export const Tenants: CollectionConfig = {
       defaultValue: 'individual',
       index: true,
       options: [
-        { label: 'Platform / Root', value: 'platform' },
+        { label: 'Platform / induk', value: 'platform' },
         { label: 'Individu', value: 'individual' },
         { label: 'Korporasi', value: 'corporate' },
       ],
@@ -568,7 +609,7 @@ export const Tenants: CollectionConfig = {
       type: 'checkbox',
       defaultValue: false,
       index: true,
-      label: 'Tenant platform/root',
+      label: 'Ruang kerja platform/induk',
       access: {
         create: superAdminFieldOnly,
         update: superAdminFieldOnly,
@@ -601,16 +642,30 @@ export const Tenants: CollectionConfig = {
       name: 'workspaceCategory',
       type: 'select',
       defaultValue: 'company-profile',
-      label: 'Kategori Workspace',
-      options: [
-        { label: 'OBH / Nonprofit', value: 'obh-nonprofit' },
-        { label: 'Firma Hukum', value: 'law-firm' },
-        { label: 'Katalog UMKM', value: 'umkm-catalog' },
-        { label: 'Profil Perusahaan', value: 'company-profile' },
-      ],
+      label: 'Kategori ruang kerja',
+      options: TENANT_CATEGORIES.map(({ label, value }) => ({ label, value })),
       admin: {
         position: 'sidebar',
-        description: 'Menandai konteks utama workspace (digunakan untuk UI/aturan bisnis di masa depan).',
+        description:
+          'Bentuk entitas dan konteks layanan: platform/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).',
+      },
+    },
+    {
+      name: 'entityGroup',
+      type: 'select',
+      label: 'Jenis entitas',
+      virtual: true,
+      options: TENANT_ENTITY_GROUPS.map((value) => ({
+        label: TENANT_ENTITY_GROUP_LABELS[value],
+        value,
+      })),
+      hooks: {
+        afterRead: [({ siblingData }) => tenantEntityGroupFor(siblingData.workspaceCategory)],
+      },
+      admin: {
+        position: 'sidebar',
+        readOnly: true,
+        description: 'Diturunkan dari kategori ruang kerja; tidak disimpan ke database.',
       },
     },
     {
@@ -619,11 +674,10 @@ export const Tenants: CollectionConfig = {
       hasMany: true,
       defaultValue: ['web-builder'],
       label: 'Modul Aktif',
-      options: [
-        { label: 'Web Builder', value: 'web-builder' },
-        { label: 'Legal Cases', value: 'legal-cases' },
-        { label: 'E-commerce Catalog', value: 'ecommerce-catalog' },
-      ],
+      options: SERVICE_MODULES.map((value) => ({
+        label: SERVICE_MODULE_LABELS[value],
+        value,
+      })),
       admin: {
         position: 'sidebar',
       },
@@ -635,7 +689,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'legalOrganizationType',
       type: 'select',
-      label: 'Kategori Organisasi Legal',
+      label: 'Kategori organisasi hukum',
       options: LEGAL_ORGANIZATION_TYPES.map((value) => ({
         label: LEGAL_ORGANIZATION_LABELS[value],
         value,
@@ -651,7 +705,7 @@ export const Tenants: CollectionConfig = {
             ? data.enabledModules.includes('legal-cases')
             : data?.enabledModules === 'legal-cases',
         description:
-          'Wajib dipilih sebelum role utama Legal diberikan. Firma Hukum memakai struktur managing partner/senior associate; LBH/OBH memakai direktur/pengacara publik/bendahara dan administrasi.',
+          'Wajib dipilih sebelum peran utama hukum diberikan. Firma Hukum memakai struktur mitra pengelola dan pengacara senior; LBH/OBH memakai direktur, pengacara publik, bendahara, dan administrasi.',
       },
     },
     {
@@ -710,7 +764,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'branding',
       type: 'group',
-      label: 'White-Label Branding',
+      label: 'Penandaan merek sendiri',
       admin: {
         description:
           'Identitas visual tenant untuk situs publik, /login, dan seluruh dashboard.',
@@ -719,9 +773,10 @@ export const Tenants: CollectionConfig = {
         {
           name: 'brandName',
           type: 'text',
-          label: 'Nama Brand',
+          label: 'Nama merek',
           admin: {
-            description: 'Menggantikan nama platform di title browser, login, dan header dashboard.',
+            description:
+              'Menggantikan nama platform pada judul peramban, halaman masuk, dan bilah dasbor.',
           },
         },
         {
@@ -760,7 +815,7 @@ export const Tenants: CollectionConfig = {
           defaultValue: false,
           label: 'Sembunyikan kredit platform',
           admin: {
-            description: 'Menyembunyikan tanda "Powered by" di footer situs dan halaman login.',
+            description: 'Menyembunyikan tanda "Dikelola oleh" di bawah situs dan halaman masuk.',
           },
         },
       ],
@@ -768,7 +823,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'whiteLabel',
       type: 'group',
-      label: 'White-Label Lanjutan',
+      label: 'Penandaan merek lanjutan',
       admin: {
         description:
           'Branding halaman login, email transaksional, dan dukungan. Fitur tertentu dapat dikunci superadmin lewat Entitlement.',
@@ -777,7 +832,7 @@ export const Tenants: CollectionConfig = {
         {
           name: 'poweredByLabel',
           type: 'text',
-          label: 'Label Powered By',
+          label: 'Teks pengganti kredit platform',
           admin: {
             description: 'Teks pengganti kredit platform, mis. "Dikelola oleh OPLAY.ID".',
           },
@@ -785,7 +840,7 @@ export const Tenants: CollectionConfig = {
         {
           name: 'login',
           type: 'group',
-          label: 'Halaman Login',
+          label: 'Halaman masuk',
           fields: [
             { name: 'title', type: 'text', label: 'Judul' },
             { name: 'subtitle', type: 'textarea', label: 'Subjudul' },
@@ -800,16 +855,16 @@ export const Tenants: CollectionConfig = {
         {
           name: 'email',
           type: 'group',
-          label: 'Email Transaksional',
+          label: 'Surat elektronik transaksional',
           fields: [
             { name: 'fromName', type: 'text', label: 'Nama Pengirim' },
             { name: 'fromAddress', type: 'text', label: 'Alamat Pengirim' },
-            { name: 'replyTo', type: 'text', label: 'Reply-To' },
+            { name: 'replyTo', type: 'text', label: 'Alamat balasan' },
             {
               name: 'logo',
               type: 'upload',
               relationTo: 'media',
-              label: 'Logo Email',
+              label: 'Logo surat elektronik',
             },
           ],
         },
@@ -818,9 +873,9 @@ export const Tenants: CollectionConfig = {
           type: 'group',
           label: 'Dukungan',
           fields: [
-            { name: 'email', type: 'text', label: 'Email Dukungan' },
-            { name: 'url', type: 'text', label: 'URL Dukungan' },
-            { name: 'docsUrl', type: 'text', label: 'URL Dokumentasi' },
+            { name: 'email', type: 'text', label: 'Surat elektronik dukungan' },
+            { name: 'url', type: 'text', label: 'Alamat dukungan' },
+            { name: 'docsUrl', type: 'text', label: 'Alamat dokumentasi' },
           ],
         },
         {
@@ -843,7 +898,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'entitlements',
       type: 'group',
-      label: 'Entitlement (Superadmin)',
+      label: 'Kuota dan hak akses (pengelola platform)',
       defaultValue: DEFAULT_ENTITLEMENTS,
       access: {
         create: superAdminFieldOnly,
@@ -857,7 +912,7 @@ export const Tenants: CollectionConfig = {
       fields: [
         { name: 'maxUsers', type: 'number', defaultValue: 0, label: 'Maks. Anggota' },
         { name: 'maxBranches', type: 'number', defaultValue: 0, label: 'Maks. Cabang' },
-        { name: 'maxStorageMB', type: 'number', defaultValue: 0, label: 'Maks. Storage (MB)' },
+        { name: 'maxStorageMB', type: 'number', defaultValue: 0, label: 'Maks. penyimpanan (MB)' },
         {
           name: 'mcpEnabled',
           type: 'checkbox',
@@ -867,14 +922,14 @@ export const Tenants: CollectionConfig = {
         {
           name: 'whiteLabelFeatures',
           type: 'group',
-          label: 'Fitur White-Label',
+          label: 'Fitur penandaan merek sendiri',
           defaultValue: DEFAULT_ENTITLEMENTS.whiteLabelFeatures,
           fields: [
             {
               name: 'customDomain',
               type: 'checkbox',
               defaultValue: true,
-              label: 'Custom domain',
+              label: 'Domain kustom',
             },
             {
               name: 'hidePlatformCredit',
@@ -886,13 +941,13 @@ export const Tenants: CollectionConfig = {
               name: 'customCode',
               type: 'checkbox',
               defaultValue: true,
-              label: 'Custom CSS/JS',
+              label: 'CSS/JS kustom',
             },
             {
               name: 'customEmailBranding',
               type: 'checkbox',
               defaultValue: true,
-              label: 'Branding email',
+              label: 'Penandaan surat elektronik',
             },
           ],
         },
@@ -912,11 +967,11 @@ export const Tenants: CollectionConfig = {
       name: 'defaultLayoutMode',
       type: 'select',
       defaultValue: 'inherit',
-      label: 'Layout default halaman',
+      label: 'Tata letak halaman bawaan',
       options: [
-        { label: 'Ikuti layout situs (navbar/footer otomatis)', value: 'inherit' },
+        { label: 'Ikuti situs (bilah navigasi dan bawah otomatis)', value: 'inherit' },
         { label: 'Kanvas penuh (halaman atur sendiri)', value: 'canvas' },
-        { label: 'Polos (tanpa navbar/footer)', value: 'bare' },
+        { label: 'Polos (tanpa bilah navigasi dan bawah)', value: 'bare' },
       ],
       admin: {
         position: 'sidebar',
@@ -929,7 +984,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'codeInjection',
       type: 'group',
-      label: 'Code Injection (superadmin)',
+      label: 'Sisipan kode (pengelola platform)',
       admin: {
         description:
           'CSS/JS kustom untuk seluruh situs tenant ini (analytics, pixel, font kustom). Hanya superadmin yang dapat mengubah.',
@@ -972,7 +1027,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'themePreset',
       type: 'text',
-      label: 'Tema Aktif (slug Theme)',
+      label: 'Tema aktif (slug)',
       admin: {
         description:
           'Isi dengan slug dokumen Themes. Template akan menimpa nilai ini bila opsi overwrite theme dicentang.',
@@ -981,7 +1036,7 @@ export const Tenants: CollectionConfig = {
     {
       name: 'defaultThemePreset',
       type: 'text',
-      label: 'Tema default instance (tenant platform)',
+      label: 'Tema bawaan instansi (ruang kerja platform)',
       access: {
         create: superAdminFieldOnly,
         update: superAdminFieldOnly,
@@ -995,10 +1050,10 @@ export const Tenants: CollectionConfig = {
     {
       name: 'seo',
       type: 'group',
-      label: 'SEO Default Tenant',
+      label: 'SEO bawaan ruang kerja',
       fields: [
-        { name: 'title', type: 'text', label: 'Default title' },
-        { name: 'description', type: 'textarea', label: 'Default description' },
+        { name: 'title', type: 'text', label: 'Judul bawaan' },
+        { name: 'description', type: 'textarea', label: 'Deskripsi bawaan' },
         {
           name: 'noIndex',
           type: 'checkbox',

@@ -1,17 +1,18 @@
 /**
- * Role helpers shared by collection access rules, field access rules and hooks.
+ * Pembantu peran yang dipakai bersama oleh aturan akses koleksi, aturan akses
+ * kolom, dan hook.
  *
  * Model hierarki:
  * - `Users.role` adalah identitas platform: `superadmin`, `member`, `client`.
- *   `superadmin` adalah root/puncak dan berlaku global.
- * - `owner` pada `users.tenants[]` = manager utama tenant (domain utama).
- * - `branch_manager` = manager cabang, tepat satu branch/subdomain.
- * - Role layanan berada di baris tenant yang sama dan punya scope `tenant`
- *   (diberikan owner/superadmin, tampak di semua cabang) atau `branch`
- *   (diberikan manager cabang, hanya cabang itu).
+ *   `superadmin` adalah puncak pengelola platform dan berlaku global.
+ * - `owner` pada `users.tenants[]` = pengelola utama ruang kerja (domain utama).
+ * - `branch_manager` = pengelola cabang, tepat satu cabang/subdomain.
+ * - Peran layanan berada pada baris ruang kerja yang sama dan punya cakupan
+ *   `tenant` (diberikan pengelola utama/pengelola platform, tampak di semua
+ *   cabang) atau `branch` (diberikan pengelola cabang, hanya cabang itu).
  *
- * `user` sengaja bertipe `any`: helper ini dipakai oleh user Payload, JWT, dan
- * test double.
+ * `user` sengaja bertipe `any`: helper ini dipakai oleh pengguna Payload, JWT,
+ * dan pengganti pengujian.
  */
 import {
   impersonationAllowsModule,
@@ -22,7 +23,7 @@ export const ROLES = {
   superadmin: 'superadmin',
   member: 'member',
   client: 'client',
-  /** Legacy: masih dibaca untuk data lama sebelum migrasi. */
+  /** Lawas: masih dibaca untuk data lama sebelum migrasi. */
   managing_partner: 'managing_partner',
   senior_associate: 'senior_associate',
   associate: 'associate',
@@ -39,16 +40,23 @@ export const LEGACY_PLATFORM_ROLES = [
   'finance',
 ] as const
 
-/** `manager` adalah alias legacy untuk `branch_manager`. */
+/** `manager` adalah alias lawas untuk `branch_manager`. */
 export const TENANT_ROLES = ['owner', 'branch_manager', 'manager', 'member'] as const
 export const ASSIGNABLE_TENANT_ROLES = ['owner', 'branch_manager', 'member'] as const
 export type TenantRole = (typeof TENANT_ROLES)[number]
 
 export type Role = (typeof ROLES)[keyof typeof ROLES]
 
-/** Core service categories. A tenant activates one, two or all three. */
+/** Kategori layanan inti. Satu ruang kerja mengaktifkan satu, dua, atau ketiganya. */
 export const SERVICE_MODULES = ['web-builder', 'legal-cases', 'ecommerce-catalog'] as const
 export type ServiceModule = (typeof SERVICE_MODULES)[number]
+
+/** Nama layanan yang dipakai konsisten di Payload, dashboard, dan pengujian. */
+export const SERVICE_MODULE_LABELS: Record<ServiceModule, string> = {
+  'web-builder': 'Web Builder',
+  'legal-cases': 'Legal Management',
+  'ecommerce-catalog': 'E-Commerce Katalog',
+}
 
 export const SERVICE_ROLE_FIELDS = {
   'web-builder': 'webServiceRole',
@@ -70,9 +78,9 @@ export const SERVICE_BRANCH_FIELDS = {
 
 export const SERVICE_ROLE_VALUES = {
   'web-builder': ['none', 'editor'],
-  // Union dari dua kategori organisasi Legal. Pilihan yang benar-benar
+  // Gabungan dari dua kategori organisasi hukum. Pilihan yang benar-benar
   // tersedia ditentukan oleh `LEGAL_ROLE_VALUES_BY_ORGANIZATION` dan
-  // divalidasi lagi saat role ditulis.
+  // divalidasi lagi saat peran ditulis.
   'legal-cases': [
     'none',
     'managing_partner',
@@ -100,9 +108,10 @@ export const MANAGER_SERVICE_ROLES = {
 } as const
 
 /**
- * Tingkat kewenangan role layanan. Role dengan level `MANAGER_SERVICE_ROLE_LEVEL`
- * adalah padanan manager tenant dan tidak boleh diberikan sebagai role staf —
- * ia sudah otomatis melekat pada baris owner/branch_manager.
+ * Tingkat kewenangan peran layanan. Peran dengan level
+ * `MANAGER_SERVICE_ROLE_LEVEL` adalah padanan pengelola ruang kerja dan tidak
+ * boleh diberikan sebagai peran staf — ia sudah otomatis melekat pada baris
+ * `owner`/`branch_manager`.
  */
 export const MANAGER_SERVICE_ROLE_LEVEL = 3
 export const SERVICE_ROLE_LEVELS: Record<ServiceModule, Readonly<Record<string, number>>> = {
@@ -128,7 +137,7 @@ export function serviceRoleLevel(module: ServiceModule, role: unknown): number |
   return SERVICE_ROLE_LEVELS[module][role] ?? null
 }
 
-/** Role staf yang boleh diberikan manager tenant (bukan padanan manager). */
+/** Peran staf yang boleh diberikan pengelola ruang kerja (bukan padanan pengelola). */
 export function isManagerAssignableServiceRole(module: ServiceModule, role: unknown): boolean {
   const level = serviceRoleLevel(module, role)
   return level !== null && level < MANAGER_SERVICE_ROLE_LEVEL
@@ -140,9 +149,9 @@ export type ServiceTenantInfo = {
 }
 
 /**
- * Opsi role layanan yang sinkron dengan: modul aktif tenant, kategori org
- * Legal, dan hierarki actor. Hook penulisan tetap memakai data tenant dari
- * database sebagai sumber kebenaran.
+ * Opsi peran layanan yang sinkron dengan: modul aktif ruang kerja, kategori
+ * organisasi hukum, dan hierarki pelaku. Hook penulisan tetap memakai data
+ * ruang kerja dari pangkalan data sebagai sumber kebenaran.
  */
 export function assignableServiceRoles(
   actor: any,
@@ -151,8 +160,9 @@ export function assignableServiceRoles(
 ): string[] {
   if (!isAnyTenantManager(actor)) return []
 
-  // Superadmin tidak terkecuali: ia menentukan modul aktif dan kategori org,
-  // tetapi tetap tidak boleh menulis role padanan manager sebagai role staf.
+  // Pengelola platform tidak terkecuali: ia menentukan modul aktif dan kategori
+  // organisasi, tetapi tetap tidak boleh menulis peran padanan pengelola sebagai
+  // peran staf.
   const rawModules = tenantInfo?.enabledModules
   const activeModules = Array.isArray(rawModules)
     ? rawModules.map(String)
@@ -173,7 +183,7 @@ export function assignableServiceRoles(
   )
 }
 
-/** Superadmin/owner memberi scope tenant; manager cabang hanya scope cabang. */
+/** Pengelola platform/utama memberi cakupan ruang kerja; pengelola cabang hanya cakupan cabang. */
 export function assignableServiceScopes(actor: any, tenantID?: string | null): ServiceScope[] {
   if (isSuperAdmin(actor) || isTenantOwner(actor, tenantID)) return ['tenant']
   if (isAnyTenantManager(actor)) return ['branch']
@@ -187,8 +197,8 @@ export type TenantInfoForAssignment = {
 }
 
 /**
- * Validasi peran keanggotaan tenant untuk koleksi `tenant-memberships`.
- * Memakai resolver yang sama dengan dropdown dan hook `users.tenants`.
+ * Validasi peran keanggotaan ruang kerja untuk koleksi `tenant-memberships`.
+ * Memakai resolver yang sama dengan pilihan drop-down dan hook `users.tenants`.
  */
 export function canAssignMembershipRole(
   actor: any,
@@ -210,7 +220,7 @@ export function canAssignMembershipRole(
     return Boolean(input.branchID)
   }
 
-  // Manager cabang hanya boleh membuat anggota di cabang wewenangnya.
+  // Pengelola cabang hanya boleh membuat anggota di cabang wewenangnya.
   if (
     role === 'member' &&
     !isSuperAdmin(actor) &&
@@ -236,8 +246,8 @@ export type ServiceGrantAssignment = {
 export type AssignmentResult = { ok: true } | { ok: false; error: string }
 
 /**
- * Validasi grant layanan untuk koleksi `service-grants`. Role padanan manager
- * ikut tersaring karena `assignableServiceRoles` tidak mengembalikannya.
+ * Validasi pemberian layanan untuk koleksi `service-grants`. Peran padanan
+ * pengelola ikut tersaring karena `assignableServiceRoles` tidak mengembalikannya.
  */
 export function canAssignServiceGrant(
   actor: any,
@@ -276,7 +286,7 @@ export function canAssignServiceGrant(
 }
 
 /**
- * Dua kategori organisasi Legal. Role lama (struktur yang sudah ada)
+ * Dua kategori organisasi hukum. Peran lama (struktur yang sudah ada)
  * merupakan kategori `lawfirm`; LBH/OBH memakai padanan jabatan lokal.
  */
 export const LEGAL_ORGANIZATION_TYPES = ['lawfirm', 'legal-aid'] as const
@@ -310,7 +320,7 @@ export const LEGAL_ROLE_VALUES_BY_ORGANIZATION = {
   ],
 } as const satisfies Record<LegalOrganizationType, readonly string[]>
 
-/** Normalisasi nilai lama `workspaceCategory` ke kategori organisasi Legal. */
+/** Normalisasi nilai lama `workspaceCategory` ke kategori organisasi hukum. */
 export function normalizeLegalOrganizationType(value: unknown): LegalOrganizationType | null {
   if (value === 'lawfirm' || value === 'law-firm') return 'lawfirm'
   if (value === 'legal-aid' || value === 'lbh' || value === 'obh' || value === 'obh-nonprofit') {
@@ -333,7 +343,7 @@ export function isLegalRoleForOrganization(
   return legalRolesForOrganization(organizationType).includes(role)
 }
 
-/** Padanan role lintas kategori: firma hukum <-> LBH/OBH. */
+/** Padanan peran lintas kategori: firma hukum <-> LBH/OBH. */
 export const LEGAL_LEADERSHIP_ROLES = ['managing_partner', 'direktur'] as const
 export const LEGAL_SENIOR_ROLES = ['senior_associate', 'pengacara_publik'] as const
 export const LEGAL_ASSOCIATE_ROLES = ['associate', 'pengacara_publik'] as const
@@ -349,7 +359,7 @@ export const LEGAL_LAWYER_ROLES = [
   'paralegal',
 ] as const
 
-/** Role dengan akses penuh ke data Legal. Admin/intern sengaja dikecualikan. */
+/** Peran dengan akses penuh ke data hukum. Administrasi/magang sengaja dikecualikan. */
 export const LEGAL_FULL_ACCESS_ROLES = [
   ...LEGAL_LAWYER_ROLES,
   ...LEGAL_FINANCE_ROLES,
@@ -361,7 +371,7 @@ export type ServiceRole = (typeof SERVICE_ROLE_VALUES)[ServiceModule][number]
 export type TenantAccessEntry = {
   tenant?: string | { id?: string } | null
   tenantRole?: TenantRole | null
-  /** Alias legacy; dibaca sebagai `tenantRole`. */
+  /** Alias lawas; dibaca sebagai `tenantRole`. */
   role?: TenantRole | null
   branch?: unknown
   branches?: unknown
@@ -399,7 +409,7 @@ function toID(value: unknown): string | null {
   return String(value)
 }
 
-/** Accept both the single `role` select and (legacy/JWT) `roles` arrays. */
+/** Menerima pilihan `role` tunggal maupun larik `roles` (lawas/JWT). */
 function getUserRoles(user: any): Role[] {
   if (!user) return []
 
@@ -449,12 +459,12 @@ export function hasRole(user: any, ...roles: Role[]): boolean {
   return roles.some((role) => userRoles.includes(role))
 }
 
-/** Superadmin memenuhi semua kewenangan internal, tetapi bukan client. */
+/** Pengelola platform memenuhi semua kewenangan internal, tetapi bukan klien. */
 export function isSuperAdmin(user: any): boolean {
   return getUserRoles(user).includes(ROLES.superadmin)
 }
 
-/** Any recognized role other than `client`. */
+/** Peran apa pun yang dikenal selain `client`. */
 export function isInternal(user: any): boolean {
   return isSuperAdmin(user) || getUserRoles(user).some((role) => role !== ROLES.client)
 }
@@ -464,12 +474,13 @@ export function isClient(user: any): boolean {
 }
 
 /**
- * Role tenant lama diturunkan dari `Users.role`. Dipakai hanya bila user belum
- * memiliki `users.tenants[]` hasil migrasi.
+ * Peran ruang kerja lama diturunkan dari `Users.role`. Dipakai hanya bila
+ * pengguna belum memiliki `users.tenants[]` hasil migrasi.
  */
 export function legacyTenantRole(user: any): TenantRole | null {
-  // Superadmin adalah operator platform. Di dalam tenant ia hanya bertindak
-  // sebagai owner bila punya keanggotaan eksplisit atau sesi impersonasi.
+  // Pengelola platform adalah operator platform. Di dalam ruang kerja ia hanya
+  // bertindak sebagai pengelola utama bila punya keanggotaan eksplisit atau sesi
+  // akses sementara.
   if (isSuperAdmin(user)) return null
   if (hasRole(user, ROLES.managing_partner)) return 'branch_manager'
   if (hasRole(user, ROLES.client)) return null
@@ -511,7 +522,7 @@ export function getTenantAccessEntries(user: any): TenantAccessEntry[] {
   })
 }
 
-/** Semua tenant yang bisa dipakai user, dari `users.tenants[]` atau fallback. */
+/** Semua ruang kerja yang bisa dipakai pengguna, dari `users.tenants[]` atau cadangan. */
 export function getUserTenantIDs(user: any): string[] {
   const ids = getTenantAccessEntries(user)
     .map(entryTenantID)
@@ -531,8 +542,8 @@ export function getTenantEntry(user: any, tenantID?: string | null): TenantAcces
 }
 
 /**
- * Semua baris keanggotaan untuk tenant yang sama. Satu user boleh memiliki
- * beberapa role; kewenangan final adalah gabungan dari baris-baris ini.
+ * Semua baris keanggotaan untuk ruang kerja yang sama. Satu pengguna boleh
+ * memiliki beberapa peran; kewenangan akhir adalah gabungan dari baris-baris ini.
  */
 export function getTenantEntries(
   user: any,
@@ -544,7 +555,7 @@ export function getTenantEntries(
   return entries.filter((entry) => entryTenantID(entry) === needle)
 }
 
-/** Manager/owner somewhere, without requiring an active tenant context. */
+/** Pengelola utama/cabang di mana pun, tanpa mensyaratkan ruang kerja aktif. */
 export function isAnyTenantManager(user: any): boolean {
   if (isSuperAdmin(user)) return true
   return getTenantAccessEntries(user).some((entry) => {
@@ -554,9 +565,9 @@ export function isAnyTenantManager(user: any): boolean {
 }
 
 /**
- * Ambil tenant aktif dari request Payload/Next. Plugin multi-tenant menyimpan
- * pilihan tenant di cookie `payload-tenant`; dashboard juga meneruskannya
- * sebagai header untuk Local API.
+ * Ambil ruang kerja aktif dari permintaan Payload/Next. Plugin multi-tenant
+ * menyimpan pilihan ruang kerja di kuki `payload-tenant`; dasbor juga
+ * meneruskannya sebagai tajuk untuk Local API.
  */
 export function getRequestTenantID(req?: any): string | null {
   if (!req) return null
@@ -586,13 +597,47 @@ export function getRequestTenantID(req?: any): string | null {
 }
 
 /**
- * Tenant aktif untuk helper request. Jika header/cookie biasa tidak ada,
- * superadmin memakai tenant dari sesi impersonasi yang masih aktif.
+ * Ruang kerja aktif untuk helper permintaan. Jika tajuk/kuki biasa tidak ada,
+ * klien memakai ruang kerja dari profilnya dan pengelola platform memakai ruang
+ * kerja dari sesi akses sementara yang masih aktif.
  */
 export async function getRequestEffectiveTenantID(req?: any): Promise<string | null> {
   const direct = getRequestTenantID(req)
   if (direct) return direct
-  if (!req || !isSuperAdmin(req.user)) return null
+  if (!req) return null
+
+  if (isClient(req.user)) {
+    req.context ??= {}
+    const actorID = toID(req.user?.id ?? req.user) ?? 'client'
+    const cacheKey = `__oplayClientTenant:${actorID}`
+    if (Object.prototype.hasOwnProperty.call(req.context, cacheKey)) {
+      return toID(req.context[cacheKey])
+    }
+
+    let tenantID: string | null = null
+    const profileID = getClientProfileId(req.user)
+    if (profileID && req.payload?.findByID) {
+      try {
+        const profile = await req.payload.findByID({
+          collection: 'contacts',
+          id: profileID,
+          depth: 0,
+          overrideAccess: true,
+          req,
+        })
+        tenantID = toID((profile as Record<string, unknown> | null)?.tenant)
+      } catch {
+        tenantID = null
+      }
+    }
+    if (!tenantID) {
+      tenantID = toID(getTenantEntries(req.user)[0]?.tenant)
+    }
+    req.context[cacheKey] = tenantID
+    return tenantID
+  }
+
+  if (!isSuperAdmin(req.user)) return null
 
   const token = readImpersonationToken(req.headers)
   if (!token) return null
@@ -631,7 +676,7 @@ export async function getRequestEffectiveTenantID(req?: any): Promise<string | n
   }
 }
 
-/** Branch aktif dari request. `null` berarti domain utama / semua cabang. */
+/** Cabang aktif dari permintaan. `null` berarti domain utama/semua cabang. */
 export function getRequestBranchID(req?: any): string | null {
   if (!req) return null
 
@@ -670,9 +715,10 @@ export function hasTenantRole(
 }
 
 /**
- * Role tenant efektif adalah yang paling tinggi dari semua baris keanggotaan
- * pada tenant aktif. User dengan baris `owner` + `member` tetap berlaku sebagai
- * owner; sebaliknya branch_manager tidak boleh ditimpa baris member biasa.
+ * Peran ruang kerja efektif adalah yang paling tinggi dari semua baris
+ * keanggotaan pada ruang kerja aktif. Pengguna dengan baris `owner` + `member`
+ * tetap berlaku sebagai pengelola utama; sebaliknya `branch_manager` tidak boleh
+ * ditimpa baris `member` biasa.
  */
 export function getTenantRole(
   user: any,
@@ -712,7 +758,7 @@ export function isBranchManager(
   )
 }
 
-/** Semua cabang dari baris keanggotaan (dipakai untuk scope data). */
+/** Semua cabang dari baris keanggotaan (dipakai untuk cakupan data). */
 function tenantBranchIDs(user: any, tenantID?: string | null): string[] {
   return [
     ...new Set(
@@ -721,7 +767,7 @@ function tenantBranchIDs(user: any, tenantID?: string | null): string[] {
   ]
 }
 
-/** Cabang tempat actor berwenang sebagai manager (bukan sekadar anggota). */
+/** Cabang tempat pelaku berwenang sebagai pengelola (bukan sekadar anggota). */
 export function getManagerBranchIDs(user: any, tenantID?: string | null): string[] {
   return [
     ...new Set(
@@ -737,9 +783,9 @@ function managerBranchIDs(user: any, tenantID?: string | null): string[] {
 }
 
 /**
- * Dropdown role tenant mengikuti hierarki: superadmin dapat menunjuk manager
- * utama, manager utama hanya manager cabang/anggota, manager cabang hanya
- * anggota di cabangnya.
+ * Pilihan peran ruang kerja mengikuti hierarki: pengelola platform dapat
+ * menunjuk pengelola utama, pengelola utama hanya pengelola cabang/anggota,
+ * pengelola cabang hanya anggota di cabangnya.
  */
 export function getAssignableTenantRoles(
   actor: any,
@@ -759,9 +805,9 @@ export function getAssignableTenantRoles(
 }
 
 /**
- * Satu tenant hanya boleh memiliki satu peran aktif per layanan. Beberapa
- * baris tenant diperbolehkan untuk memisahkan cabang, tetapi tidak untuk
- * menggandakan role layanan yang sama.
+ * Satu ruang kerja hanya boleh memiliki satu peran aktif per layanan. Beberapa
+ * baris ruang kerja diperbolehkan untuk memisahkan cabang, tetapi tidak untuk
+ * menggandakan peran layanan yang sama.
  */
 export function hasDuplicateServiceAssignments(entries: unknown): boolean {
   const seen = new Set<string>()
@@ -780,8 +826,8 @@ export function hasDuplicateServiceAssignments(entries: unknown): boolean {
 }
 
 /**
- * Owner mengelola seluruh tenant; branch_manager hanya cabang yang diberikan.
- * Superadmin selalu lolos.
+ * Pengelola utama mengelola seluruh ruang kerja; `branch_manager` hanya cabang
+ * yang diberikan. Pengelola platform selalu lolos.
  */
 export function isTenantManager(
   user: any,
@@ -801,19 +847,19 @@ export function canManageTenant(
   return isTenantManager(user, tenantID, branchID)
 }
 
-/** Hanya superadmin yang boleh berpindah tenant. */
+/** Hanya pengelola platform yang boleh berpindah ruang kerja. */
 export function canSwitchTenant(user: any): boolean {
   return isSuperAdmin(user)
 }
 
-/** Superadmin, owner, dan branch_manager boleh memakai switcher cabang. */
+/** Pengelola platform, pengelola utama, dan `branch_manager` boleh memakai pengalih cabang. */
 export function canSwitchBranch(user: any, tenantID?: string | null): boolean {
   return isTenantOwner(user, tenantID) || isBranchManager(user, tenantID)
 }
 
 /**
- * Daftar cabang yang boleh dipilih user pada tenant aktif. `null` berarti
- * semua cabang (owner tenant / grant scope tenant).
+ * Daftar cabang yang boleh dipilih pengguna pada ruang kerja aktif. `null`
+ * berarti semua cabang (pengelola utama / pemberian cakupan ruang kerja).
  */
 export function getUserAccessibleBranchIDs(
   user: any,
@@ -832,7 +878,7 @@ export function getUserAccessibleBranchIDs(
   return [...ids]
 }
 
-/** True bila user memiliki grant tenant-scope pada modul ini (atau lebih tinggi). */
+/** Benar bila pengguna memiliki pemberian cakupan ruang kerja pada modul ini (atau lebih tinggi). */
 export function hasTenantScopeGrant(
   user: unknown,
   module: ServiceModule,
@@ -842,9 +888,10 @@ export function hasTenantScopeGrant(
 }
 
 /**
- * Cek apakah actor boleh mengelola semua tenant/branch milik target user.
- * Owner tidak boleh mengelola owner lain; branch_manager tidak boleh mengelola
- * owner/branch_manager serta tidak boleh keluar dari cabangnya.
+ * Cek apakah pelaku boleh mengelola semua ruang kerja/cabang milik pengguna
+ * sasaran. Pengelola utama tidak boleh mengelola pengelola utama lain;
+ * `branch_manager` tidak boleh mengelola pengelola utama/`branch_manager` serta
+ * tidak boleh keluar dari cabangnya.
  */
 export function canManageUser(
   actor: any,
@@ -881,10 +928,11 @@ export function canManageUser(
 /**
  * Validasi penulisan `users.tenants[]`.
  *
- * - superadmin: boleh menetapkan owner dan branch_manager di tenant mana pun.
- * - owner: boleh membuat branch_manager/member; tidak boleh membuat owner.
- * - branch_manager: hanya membuat member di cabangnya dengan role layanan
- *   berscope cabang yang sama.
+ * - pengelola platform: boleh menetapkan `owner` dan `branch_manager` di ruang
+ *   kerja mana pun.
+ * - `owner`: boleh membuat `branch_manager`/`member`; tidak boleh membuat `owner`.
+ * - `branch_manager`: hanya membuat `member` di cabangnya dengan peran layanan
+ *   bercakupan cabang yang sama.
  */
 export function canAssignTenantAccess(
   actor: any,
@@ -920,7 +968,7 @@ export function canAssignTenantAccess(
       if (targetBranches.length !== 1 || !actorBranches.has(targetBranches[0])) return false
     }
 
-    // Role layanan padanan manager sudah otomatis melekat pada baris manager.
+    // Peran layanan padanan pengelola sudah otomatis melekat pada baris pengelola.
     // Menuliskannya lagi akan membuat duplikat/wewenang yang tumpang tindih.
     const managerRow = assignedRole === 'owner' || assignedRole === 'branch_manager'
 
@@ -950,9 +998,9 @@ export function canAssignTenantAccess(
 }
 
 /**
- * High-privilege legacy helpers. Wewenang tenant tetap harus berasal dari
- * keanggotaan/grant layanan; peran platform `superadmin` tidak memberi role
- * Legal secara implisit.
+ * Pembantu lawas berhak tinggi. Wewenang ruang kerja tetap harus berasal dari
+ * keanggotaan/pemberian layanan; peran platform `superadmin` tidak memberi peran
+ * hukum secara implisit.
  */
 export function isManagingPartner(user: any): boolean {
   return (
@@ -975,7 +1023,7 @@ export function isFinance(user: any): boolean {
   )
 }
 
-/** Relationship IDs arrive as strings or as populated documents (depth > 0). */
+/** ID relasi datang sebagai teks atau dokumen yang sudah diisi (depth > 0). */
 export function getClientProfileId(user: any): string | null {
   const profile = user?.clientProfile
   if (profile === null || profile === undefined || profile === '') return null
@@ -990,14 +1038,14 @@ export function getClientProfileId(user: any): string | null {
 }
 
 /**
- * Role global lama dipetakan ke role kategori layanan hanya untuk data legacy
+ * Peran global lama dipetakan ke peran kategori layanan hanya untuk data lawas
  * yang belum punya `users.tenants[]`.
  */
 function legacyServiceRole(user: any, module: ServiceModule): ServiceRole | null {
   const roles = getUserRoles(user) as string[]
 
-  // Superadmin tidak lagi menerima role layanan implisit. Wewenang di tenant
-  // berasal dari keanggotaan eksplisit atau sesi impersonasi.
+  // Pengelola platform tidak lagi menerima peran layanan implisit. Wewenang di
+  // ruang kerja berasal dari keanggotaan eksplisit atau sesi akses sementara.
   if (module === 'legal-cases') {
     for (const role of ['managing_partner', 'senior_associate', 'associate', 'paralegal', 'finance']) {
       if (roles.includes(role)) return role as ServiceRole
@@ -1016,7 +1064,7 @@ function legacyServiceRole(user: any, module: ServiceModule): ServiceRole | null
     : null
 }
 
-/** Turunan role kategori lama, dipakai script migrasi. */
+/** Turunan peran kategori lama, dipakai skrip migrasi. */
 export function getLegacyServiceRoleForRole(role: unknown, module: ServiceModule): ServiceRole | null {
   return legacyServiceRole({ role }, module)
 }
@@ -1035,8 +1083,8 @@ function filterImpersonationGrants(
 }
 
 /**
- * Semua grant layanan untuk tenant aktif. Satu user dapat memiliki beberapa
- * baris keanggotaan; hasilnya adalah gabungan (union) dari semua grant itu.
+ * Semua pemberian layanan untuk ruang kerja aktif. Satu pengguna dapat memiliki
+ * beberapa baris keanggotaan; hasilnya adalah gabungan dari semua pemberian itu.
  */
 export function getUserServiceGrants(
   user: unknown,
@@ -1045,8 +1093,9 @@ export function getUserServiceGrants(
 ): ServiceGrant[] {
   if (!user) return []
 
-  // Superadmin tidak lagi menerima grant otomatis. Keanggotaan eksplisit (atau
-  // baris impersonasi yang disuntikkan afterRead) yang menentukan wewenangnya.
+  // Pengelola platform tidak lagi menerima pemberian otomatis. Keanggotaan
+  // eksplisit (atau baris akses sementara yang disuntikkan `afterRead`) yang
+  // menentukan wewenangnya.
   const field = SERVICE_ROLE_FIELDS[module]
 
   if (hasExplicitTenantRows(user)) {
@@ -1116,9 +1165,9 @@ export function getServiceAccessibleBranchIDs(
 }
 
 /**
- * Grant efektif yang paling luas untuk branch yang diminta. Dipakai helper lama
- * yang mengharapkan satu grant; pengecekan izin sebaiknya memakai
- * `getUserServiceGrants` / `hasServiceRoleForTenant` agar union tidak hilang.
+ * Pemberian efektif paling luas untuk cabang yang diminta. Dipakai helper lama
+ * yang mengharapkan satu pemberian; pengecekan izin sebaiknya memakai
+ * `getUserServiceGrants` / `hasServiceRoleForTenant` agar gabungan tidak hilang.
  */
 export function getUserServiceGrant(
   user: unknown,
@@ -1132,8 +1181,8 @@ export function getUserServiceGrant(
   const tenantGrant = grants.find((grant) => grant.scope === 'tenant')
   if (tenantGrant) return tenantGrant
 
-  // Branch tertentu diminta: grant cabang yang tidak cocok tidak boleh
-  // jatuh ke grant pertama, karena itu akan membocorkan izin lintas cabang.
+  // Cabang tertentu diminta: pemberian cabang yang tidak cocok tidak boleh
+  // jatuh ke pemberian pertama, karena itu akan membocorkan izin lintas cabang.
   if (branchID !== null && branchID !== undefined) {
     const needle = String(branchID)
     return grants.find((grant) => grant.branchID === needle) ?? null
@@ -1142,7 +1191,7 @@ export function getUserServiceGrant(
   return grants[0] ?? null
 }
 
-/** Role kategori layanan untuk user pada tenant aktif. */
+/** Peran kategori layanan untuk pengguna pada ruang kerja aktif. */
 export function getUserServiceRole(
   user: unknown,
   module: ServiceModule,
@@ -1180,9 +1229,9 @@ export function hasServiceRoleForTenant(
 }
 
 /**
- * User memiliki akses penuh ke kategori layanan ini. Role `administrasi` dan
- * `internship` sengaja tidak termasuk: keduanya punya akses khusus yang
- * diterapkan masing-masing di koleksi dan dashboard.
+ * Pengguna memiliki akses penuh ke kategori layanan ini. Peran `administrasi`
+ * dan `internship` sengaja tidak termasuk: keduanya punya akses khusus yang
+ * diterapkan masing-masing di koleksi dan dasbor.
  */
 export function canAccessService(
   user: unknown,
@@ -1197,7 +1246,7 @@ export function canAccessService(
   return hasServiceRoleForTenant(user, module, allowed, tenantID, branchID)
 }
 
-/** Roles allowed to create and maintain matters (finance may only read). */
+/** Peran yang boleh membuat dan mengelola perkara (keuangan hanya membaca). */
 export function canManageMatters(
   user: unknown,
   tenantID?: string | null,
@@ -1215,7 +1264,7 @@ export function isLegalAssignmentRole(
   return hasServiceRoleForTenant(user, 'legal-cases', LEGAL_ADMIN_ROLES, tenantID, branchID)
 }
 
-/** Internship hanya melihat agenda persidangan. */
+/** Peran magang hanya melihat agenda persidangan. */
 export function isLegalInternRole(
   user: unknown,
   tenantID?: string | null,
@@ -1236,14 +1285,15 @@ export function hasRequestServiceRole(
   return getUserServiceGrants(req.user, module, tenantID).some((grant) => {
     if (!roles.includes(grant.role)) return false
     if (grant.scope === 'tenant') return true
-    // Grant bercabang harus dipakai bersama header/cookie cabang aktif.
+    // Pemberian bercabang harus dipakai bersama tajuk/kuki cabang aktif.
     return branchID !== null && grant.branchID === String(branchID)
   })
 }
 
 /**
- * Versi ketat untuk role dengan akses terbatas. Superadmin/manager tidak
- * dianggap memiliki role ini hanya karena helper normal memberi mereka bypass.
+ * Versi ketat untuk peran dengan akses terbatas. Pengelola platform/pengelola
+ * tidak dianggap memiliki peran ini hanya karena helper normal memberi mereka
+ * jalan pintas.
  */
 export function hasExactRequestServiceRole(
   req: any,
@@ -1288,15 +1338,15 @@ export function isRequestTenantManager(req: any): boolean {
   return isTenantManager(req?.user, getRequestTenantID(req), getRequestBranchID(req))
 }
 
-/** Hanya superadmin dan manager utama tenant (bukan manager cabang). */
+/** Hanya pengelola platform dan pengelola utama ruang kerja (bukan pengelola cabang). */
 export function isRequestTenantOwner(req: any): boolean {
   return isTenantOwner(req?.user, getRequestTenantID(req))
 }
 
 /**
- * Modul aktif tenant adalah keputusan superadmin. Helper ini dipakai access
- * control layer untuk menolak REST/GraphQL/local API ke layanan yang belum
- * diaktifkan, walaupun role layanan pengguna sudah terisi.
+ * Modul aktif ruang kerja adalah keputusan pengelola platform. Helper ini
+ * dipakai lapisan kendali akses untuk menolak REST/GraphQL/Local API ke layanan
+ * yang belum diaktifkan, walaupun peran layanan pengguna sudah terisi.
  */
 export async function getRequestEnabledModules(req: any): Promise<ServiceModule[]> {
   if (!req?.user) return []

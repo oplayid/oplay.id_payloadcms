@@ -6,6 +6,7 @@ import {
   getManagerBranchIDs,
   isSuperAdmin,
   isTenantOwner,
+  SERVICE_MODULE_LABELS,
   type ServiceModule,
   type ServiceTenantInfo,
 } from '@/access/legal/roles'
@@ -23,12 +24,6 @@ export type UserAccessOptions = {
   serviceRolesByTenant: Record<string, Record<ServiceModule, string[]>>
   serviceScopesByTenant: Record<string, string[]>
   moduleLabels: Record<ServiceModule, string>
-}
-
-const MODULE_LABELS: Record<ServiceModule, string> = {
-  'web-builder': 'Web Builder',
-  'legal-cases': 'Legal Management',
-  'ecommerce-catalog': 'E-Commerce',
 }
 
 function optionID(value: unknown): string | null {
@@ -126,6 +121,6 @@ export async function getUserAccessOptions(
     branchesByTenant,
     serviceRolesByTenant,
     serviceScopesByTenant,
-    moduleLabels: MODULE_LABELS,
+    moduleLabels: SERVICE_MODULE_LABELS,
   }
 }

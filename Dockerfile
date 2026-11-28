@@ -6,12 +6,13 @@
 
 FROM node:22.23.4-alpine AS base
 ENV PNPM_VERSION=11.22.0
-RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
+# Dibutuhkan oleh dependensi native di semua stage, termasuk runner standalone.
+RUN apk add --no-cache libc6-compat \
+  && corepack enable \
+  && corepack prepare pnpm@${PNPM_VERSION} --activate
 
 # Install dependencies only when needed
 FROM base AS deps
-# Check https://github.com/nodejs/docker-node/tree/b4117f9333da4138b03a546ec926ef50a31506c3#nodealpine
-RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -37,7 +38,29 @@ ENV NEXT_PUBLIC_SERVER_URL=${NEXT_PUBLIC_SERVER_URL}
 ARG R2_PUBLIC_URL=https://storage.assets.oplay.id
 ENV R2_PUBLIC_URL=${R2_PUBLIC_URL}
 
+# `next build` men-set NODE_ENV=production dan payload.config.ts menolak build
+# tanpa dua nilai ini. Ini PLACEHOLDER untuk build saja, bukan secret produksi.
+# Secret asli hanya disuntikkan runtime oleh Coolify dan tidak ikut ke image.
+ARG PAYLOAD_SECRET=docker-build-placeholder-not-for-production
+ENV PAYLOAD_SECRET=${PAYLOAD_SECRET}
+ARG DATABASE_URL=mongodb://127.0.0.1:27017/oplay-build-placeholder
+ENV DATABASE_URL=${DATABASE_URL}
+ARG SERVER_URL=http://localhost:3000
+ENV SERVER_URL=${SERVER_URL}
+
 RUN pnpm run build
+
+# Image operasional untuk migrasi/seed. Tidak menjalankan server web dan
+# tidak menyimpan secret; Coolify menyuntikkan env asli saat menjalankan job.
+# Contoh: docker run --rm --env-file .env <image-ops> pnpm run migrate:paas-schema
+FROM base AS ops
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENTRYPOINT []
+CMD ["pnpm", "run", "migrate:paas-schema"]
 
 # Production image, copy all the files and run next
 FROM base AS runner

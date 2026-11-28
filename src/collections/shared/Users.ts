@@ -1,4 +1,5 @@
 // src/collections/shared/Users.ts
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import {
   APIError,
   type CollectionConfig,
@@ -7,10 +8,10 @@ import {
   type Where,
 } from 'payload'
 import { isSuperAdmin, superAdminFieldOnly } from '@/access'
+import { fieldLabel } from '@/lib/legal/dashboard'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import { applyImpersonationToUser } from '@/lib/platform/impersonation'
-import { syncUserToMemberships } from '@/lib/platform/membershipMirror'
 import {
   LEGAL_FINANCE_ROLES,
   LEGAL_LEADERSHIP_ROLES,
@@ -73,11 +74,11 @@ const roleReadAccess: FieldAccess = ({ req, id, doc }) => {
 
 const serviceRoleOptions = (values: readonly string[]) =>
   values.map((value) => ({
-    label: value === 'none' ? 'Tanpa akses' : value.replace(/_/g, ' '),
+    label: fieldLabel(value),
     value,
   }))
 
-/** Role layanan lama kini hanya bisa ditulis superadmin (fallback migrasi). */
+/** Peran layanan lama kini hanya bisa ditulis pengelola platform (cadangan migrasi). */
 const legacyServiceRoleWrite: FieldAccess = ({ req }) => isSuperAdmin(req.user)
 
 const rateFieldAccess: FieldAccess = ({ req }) =>
@@ -160,14 +161,14 @@ async function validateTenantAssignments({
 
     const info = byID.get(tenantID)
     if (!info) {
-      throw new APIError('Tenant pada keanggotaan tidak ditemukan.', 400)
+      throw new APIError('Ruang kerja pada keanggotaan tidak ditemukan.', 400)
     }
 
     const tenantRole = effectiveTenantRole(row as never)
     const isManagerRow = tenantRole === 'owner' || tenantRole === 'branch_manager'
     if (tenantRole === 'branch_manager' && !info.hasMultipleBranches && actor) {
       throw new APIError(
-        'Manager cabang hanya dapat ditetapkan pada tenant yang memiliki banyak cabang.',
+        'Pengelola cabang hanya dapat ditetapkan pada ruang kerja yang memiliki banyak cabang.',
         400,
       )
     }
@@ -177,7 +178,7 @@ async function validateTenantAssignments({
     if (info.activeModules.includes('legal-cases') && !info.organizationType &&
       (isManagerRow || hasLegalRole)) {
       throw new APIError(
-        'Pilih kategori organisasi Legal (Firma Hukum atau LBH/OBH) pada tenant terlebih dahulu.',
+        'Pilih kategori organisasi hukum (Firma Hukum atau LBH/OBH) pada ruang kerja terlebih dahulu.',
         400,
       )
     }
@@ -188,19 +189,19 @@ async function validateTenantAssignments({
 
       if (isManagerRow) {
         throw new APIError(
-          'Role layanan sudah otomatis melekat pada manager; jangan ditulis ulang pada baris keanggotaan.',
+          'Peran layanan sudah otomatis melekat pada pengelola; jangan ditulis ulang pada baris keanggotaan.',
           400,
         )
       }
       if (!info.activeModules.includes(serviceKey)) {
         throw new APIError(
-          `Modul ${SERVICE_MODULE_LABELS[serviceKey]} belum diaktifkan superadmin pada tenant ini.`,
+          `Modul ${SERVICE_MODULE_LABELS[serviceKey]} belum diaktifkan pengelola platform pada ruang kerja ini.`,
           400,
         )
       }
       if (!isManagerAssignableServiceRole(serviceKey, role)) {
         throw new APIError(
-          `Role "${String(role)}" adalah padanan manager dan tidak dapat diberikan sebagai role staf.`,
+          `Peran "${String(role)}" adalah padanan pengelola dan tidak dapat diberikan sebagai peran staf.`,
           400,
         )
       }
@@ -208,13 +209,13 @@ async function validateTenantAssignments({
       if (serviceKey === 'legal-cases') {
         if (!info.organizationType) {
           throw new APIError(
-            'Pilih kategori organisasi Legal (Firma Hukum atau LBH/OBH) pada tenant terlebih dahulu.',
+            'Pilih kategori organisasi hukum (Firma Hukum atau LBH/OBH) pada ruang kerja terlebih dahulu.',
             400,
           )
         }
         if (!isLegalRoleForOrganization(role, info.organizationType)) {
           throw new APIError(
-            `Role "${String(role)}" tidak tersedia untuk kategori organisasi Legal ini.`,
+            `Peran "${String(role)}" tidak tersedia untuk kategori organisasi hukum ini.`,
             400,
           )
         }
@@ -223,7 +224,7 @@ async function validateTenantAssignments({
       const key = `${tenantID}:${serviceKey}`
       if (seenServiceAssignments.has(key)) {
         throw new APIError(
-          `Role ${SERVICE_MODULE_LABELS[serviceKey]} hanya boleh ditetapkan sekali per tenant.`,
+          `Peran ${SERVICE_MODULE_LABELS[serviceKey]} hanya boleh ditetapkan sekali per ruang kerja.`,
           400,
         )
       }
@@ -232,18 +233,18 @@ async function validateTenantAssignments({
       const scope = row[SERVICE_SCOPE_FIELDS[serviceKey]]
       if (!actor || actorIsSuperAdmin || isTenantOwner(actor, tenantID)) {
         if (scope === 'branch') {
-          throw new APIError('Manager utama hanya dapat memberikan akses seluruh cabang.', 400)
+          throw new APIError('Pengelola utama hanya dapat memberikan akses seluruh cabang.', 400)
         }
         continue
       }
       const actorBranches = getManagerBranchIDs(actor, tenantID)
 
       if (scope !== 'branch') {
-        throw new APIError('Manager cabang hanya dapat memberikan akses pada cabangnya.', 400)
+        throw new APIError('Pengelola cabang hanya dapat memberikan akses pada cabangnya.', 400)
       }
       const serviceBranch = tenantBranchIDFromEntry(row, serviceKey)
       if (!serviceBranch || !actorBranches.includes(serviceBranch)) {
-        throw new APIError('Cabang akses layanan harus berada di bawah wewenang manager cabang.', 400)
+        throw new APIError('Cabang akses layanan harus berada di bawah wewenang pengelola cabang.', 400)
       }
     }
   }
@@ -294,14 +295,14 @@ function userReadWhere(user: any): true | false | Where {
 export const Users: CollectionConfig = {
   slug: 'users',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'email',
     defaultColumns: ['email', 'role', 'tenants', 'updatedAt'],
   },
   auth: true,
   access: {
     // Panel admin Payload bukan antarmuka input untuk pengguna biasa. Semua
-    // CRUD dilakukan di dashboard layanan; /admin hanya backend superadmin.
+    // operasi tambah, baca, ubah, dan hapus dilakukan di dasbor layanan; /admin hanya untuk pengelola platform.
     admin: ({ req }) => isSuperAdmin(req.user),
     read: ({ req }) => userReadWhere(req.user),
     create: ({ req }) =>
@@ -360,13 +361,19 @@ export const Users: CollectionConfig = {
           const previousEmail =
             typeof originalDoc?.email === 'string' ? originalDoc.email.toLowerCase() : null
           if (nextEmail && previousEmail && nextEmail !== previousEmail) {
-            throw new APIError('Email tidak dapat diubah sendiri. Hubungi superadmin.', 403)
+            throw new APIError(
+              'Alamat surat elektronik tidak dapat diubah sendiri. Hubungi pengelola platform.',
+              403,
+            )
           }
         }
 
         if (!isSuperAdmin(req.user)) {
           if (data?.role === 'superadmin') {
-            throw new APIError('Hanya superadmin platform yang dapat menetapkan role superadmin.', 403)
+            throw new APIError(
+              'Hanya pengelola platform yang dapat menetapkan peran pengelola platform.',
+              403,
+            )
           }
 
           if (Array.isArray(data?.tenants)) {
@@ -379,12 +386,12 @@ export const Users: CollectionConfig = {
               )
             ) {
               throw new APIError(
-                'Anda hanya dapat menambahkan anggota ke tenant yang Anda kelola.',
+                'Anda hanya dapat menambahkan anggota ke ruang kerja yang Anda kelola.',
                 403,
               )
             }
 
-            // Manager tidak boleh menghapus keanggotaan tenant yang tidak
+            // Pengelola tidak boleh menghapus keanggotaan ruang kerja yang tidak
             // berada di bawah wewenangnya.
             const originalTenants = new Set(
               getTenantAccessEntries(originalDoc)
@@ -405,7 +412,10 @@ export const Users: CollectionConfig = {
                 ) &&
                 !nextTenants.has(tenantID)
               ) {
-                throw new APIError('Keanggotaan tenant yang Anda kelola tidak dapat dihapus.', 403)
+                throw new APIError(
+                'Keanggotaan ruang kerja yang Anda kelola tidak dapat dihapus.',
+                403,
+              )
               }
             }
           }
@@ -425,13 +435,6 @@ export const Users: CollectionConfig = {
       async ({ doc, previousDoc, req, context }) => {
         if (!req.user || context?.skipMembershipSync === true) return
         const entries = Array.isArray(doc.tenants) ? doc.tenants : []
-
-        await syncUserToMemberships({
-          userID: String(doc.id),
-          entries,
-          req,
-          context,
-        })
 
         if (
           context?.skipAuditLog !== true &&
@@ -463,9 +466,9 @@ export const Users: CollectionConfig = {
       defaultValue: 'member',
       saveToJWT: true,
       options: [
-        { label: 'Member', value: 'member' },
-        { label: 'Superadmin', value: 'superadmin' },
-        { label: 'Client', value: 'client' },
+        { label: 'Anggota', value: 'member' },
+        { label: 'Pengelola platform', value: 'superadmin' },
+        { label: 'Klien', value: 'client' },
       ],
       access: {
         create: roleWriteAccess,
@@ -475,12 +478,12 @@ export const Users: CollectionConfig = {
       admin: {
         position: 'sidebar',
         description:
-          'Identitas platform. Superadmin berlaku global; role tenant dan role layanan ada di Keanggotaan Tenant.',
+          'Identitas platform. Pengelola platform berlaku global; peran ruang kerja dan peran layanan ada di keanggotaan ruang kerja.',
       },
     },
-    // Field lama tetap ada sebagai fallback migrasi, tetapi disembunyikan dan
-    // hanya bisa ditulis superadmin. Sumber kebenaran baru ada di `tenants[]`
-    // row fields yang di-inject plugin multi-tenant.
+    // Kolom lama tetap ada sebagai cadangan migrasi, tetapi disembunyikan dan
+    // hanya bisa ditulis pengelola platform. Sumber kebenaran baru ada pada
+    // kolom baris `tenants[]` yang disuntikkan oleh plugin multi-tenant.
     ...(['web-builder', 'legal-cases', 'ecommerce-catalog'] as ServiceModule[]).map((module) => ({
       name: SERVICE_ROLE_FIELDS[module],
       type: 'select' as const,
@@ -513,7 +516,7 @@ export const Users: CollectionConfig = {
       saveToJWT: true,
       admin: {
         condition: (data) => data?.role === 'client',
-        description: 'Link ke data kontak klien (untuk role Client).',
+        description: 'Tautan ke data kontak klien (untuk pengguna klien).',
       },
       access: {
         create: superAdminOrTenantManager,

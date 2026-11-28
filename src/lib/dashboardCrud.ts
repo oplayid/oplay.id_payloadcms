@@ -19,6 +19,7 @@ import {
   type DashboardLocale,
 } from '@/lib/dashboardLocale'
 import { fieldLabel } from '@/lib/legal/dashboard'
+import { syncUserAccessRows } from '@/lib/platform/membershipMirror'
 import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
 
 export type ActionResult =
@@ -732,6 +733,12 @@ export async function saveDashboardDocument({
   const data = buildDashboardData(fields, values)
   const uploadFile = values.__file
 
+  // `users.tenants[]` adalah proyeksi. Dashboard tetap memakai editor yang sama,
+  // tetapi barisnya ditulis ke tenant-memberships/service-grants, lalu proyeksi
+  // dibangun ulang dari sumber kebenaran tersebut.
+  const userAccessRows = slug === 'users' && Array.isArray(data.tenants) ? data.tenants : undefined
+  if (slug === 'users') delete data.tenants
+
   if (TENANT_SCOPED_COLLECTIONS.has(slug) && !id) {
     if (context.tenantID) data.tenant = context.tenantID
   }
@@ -756,6 +763,8 @@ export async function saveDashboardDocument({
   }
 
   try {
+    let savedID = id
+
     if (id) {
       const current = await findDashboardDocumentByID({
         payload,
@@ -771,28 +780,41 @@ export async function saveDashboardDocument({
       }
 
       const changes = changedFields(data, current)
-      if (Object.keys(changes).length === 0) {
+      if (Object.keys(changes).length === 0 && userAccessRows === undefined) {
         return { ok: true, id, message: 'Tidak ada perubahan untuk disimpan.' }
       }
 
-      await payload.update({
+      if (Object.keys(changes).length > 0) {
+        await payload.update({
+          ...localOptions,
+          id,
+          data: changes,
+          file: uploadFile instanceof File ? uploadFile : undefined,
+        } as any)
+      }
+    } else {
+      const created = await payload.create({
         ...localOptions,
-        id,
-        data: changes,
+        data,
         file: uploadFile instanceof File ? uploadFile : undefined,
       } as any)
-      await revalidate?.(slug)
-      return { ok: true, id, message: 'Perubahan berhasil disimpan.' }
+      savedID = String(created?.id ?? '')
     }
 
-    const created = await payload.create({
-      ...localOptions,
-      data,
-      file: uploadFile instanceof File ? uploadFile : undefined,
-    } as any)
+    if (userAccessRows && savedID) {
+      await syncUserAccessRows({
+        userID: savedID,
+        entries: userAccessRows,
+        req: { ...context.req, payload, user } as never,
+      })
+    }
 
     await revalidate?.(slug)
-    return { ok: true, id: String(created?.id ?? ''), message: 'Data berhasil dibuat.' }
+    return {
+      ok: true,
+      id: savedID ?? undefined,
+      message: id ? 'Perubahan berhasil disimpan.' : 'Data berhasil dibuat.',
+    }
   } catch (error) {
     if (error instanceof Error) return { ok: false, error: error.message }
     if (error && typeof error === 'object' && 'message' in error) {

@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type Access, type CollectionConfig, type Where } from 'payload'
 
 import {
@@ -63,11 +64,11 @@ export const TenantMemberships: CollectionConfig = {
   slug: 'tenant-memberships',
   labels: { singular: 'Keanggotaan Tenant', plural: 'Keanggotaan Tenant' },
   admin: {
-    group: 'Platform',
+    group: adminGroupLabel('platform'),
     useAsTitle: 'tenantRole',
     defaultColumns: ['user', 'tenant', 'tenantRole', 'branch', 'status'],
     description:
-      'Sumber kebenaran keanggotaan dan wewenang tenant. Sinkron otomatis ke users.tenants[].',
+      'Sumber kebenaran keanggotaan dan wewenang ruang kerja. Sinkron otomatis ke users.tenants[].',
   },
   access: {
     read: ({ req }) => membershipReadWhere(req.user),
@@ -91,7 +92,7 @@ export const TenantMemberships: CollectionConfig = {
 
         const next = { ...(data as Record<string, unknown>) }
         const tenantID = relationID(next.tenant ?? (originalDoc as Record<string, unknown>)?.tenant)
-        if (!tenantID) throw new APIError('Tenant wajib dipilih.', 400)
+        if (!tenantID) throw new APIError('Ruang kerja wajib dipilih.', 400)
         next.tenant = tenantID
 
         const branchID = relationID(next.branch ?? (originalDoc as Record<string, unknown>)?.branch)
@@ -109,7 +110,7 @@ export const TenantMemberships: CollectionConfig = {
         })
 
         if (!canAssignMembershipRole(req.user, { tenantID, tenantRole: next.tenantRole, branchID, tenantInfo: tenant as never })) {
-          throw new APIError('Role tenant tidak sesuai hierarki wewenang.', 403)
+          throw new APIError('Peran ruang kerja tidak sesuai hierarki wewenang.', 403)
         }
 
         if (branchID) {
@@ -121,7 +122,7 @@ export const TenantMemberships: CollectionConfig = {
             req,
           })
           if (relationID(branch.tenant) !== tenantID) {
-            throw new APIError('Cabang tidak milik tenant yang dipilih.', 400)
+            throw new APIError('Cabang tidak milik ruang kerja yang dipilih.', 400)
           }
         }
 
@@ -135,7 +136,7 @@ export const TenantMemberships: CollectionConfig = {
               req,
             })
             if (count.totalDocs >= maxUsers) {
-              throw new APIError('Kuota anggota tenant sudah habis.', 400)
+              throw new APIError('Kuota anggota ruang kerja sudah habis.', 400)
             }
           }
           if (!next.assignedBy) next.assignedBy = relationID(req.user.id) ?? undefined
@@ -206,8 +207,8 @@ export const TenantMemberships: CollectionConfig = {
       required: true,
       defaultValue: 'member',
       options: [
-        { label: 'Manager Utama', value: 'owner' },
-        { label: 'Manager Cabang', value: 'branch_manager' },
+        { label: 'Pengelola utama', value: 'owner' },
+        { label: 'Pengelola cabang', value: 'branch_manager' },
         { label: 'Anggota', value: 'member' },
       ],
     },
@@ -216,7 +217,7 @@ export const TenantMemberships: CollectionConfig = {
       type: 'relationship',
       relationTo: 'branches',
       admin: {
-        description: 'Wajib untuk branch_manager; opsional untuk member.',
+        description: 'Wajib untuk pengelola cabang; opsional untuk anggota.',
       },
     },
     {

@@ -17,6 +17,15 @@ export function slugifyValue(value: string | undefined | null, maxLength = 64): 
     .replace(/-+$/g, '')
 }
 
+/** Adapter untuk `slugField()` bawaan Payload agar aturannya tetap sama. */
+export function slugifyForPayload({
+  valueToSlugify,
+}: {
+  valueToSlugify?: unknown
+}): string {
+  return slugifyValue(typeof valueToSlugify === 'string' ? valueToSlugify : '')
+}
+
 /** Slug satu segmen URL: huruf kecil, angka, dan tanda hubung. */
 export const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 

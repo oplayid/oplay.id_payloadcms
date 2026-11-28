@@ -2,44 +2,15 @@
 import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
 import path from 'path'
-import { buildConfig, type Option, type Where } from 'payload'
+import { buildConfig } from 'payload'
 import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 
-// 1. Impor koleksi & plugin (shared + Web Builder)
+// Koleksi dirakit dari kontrak layanan; lihat src/platform/services.
 import { Users } from './collections/shared/Users'
-import { Media } from './collections/shared/Media'
-import { Tenants } from './collections/shared/Tenants'
-import { Redirects } from './collections/shared/Redirects'
-import { Members } from './collections/shared/Members'
-import { Branches } from './collections/shared/Branches'
-import { Pages } from './collections/webBuilder/Pages'
-import { Themes } from './collections/webBuilder/Themes'
-import { Templates } from './collections/webBuilder/Templates'
-import { Posts } from './collections/webBuilder/Posts'
-import { Events } from './collections/webBuilder/Events'
-import { Guests } from './collections/webBuilder/Guests'
-// Legal collections
-import { Contacts } from './collections/legal/Contacts'
-import { Matters } from './collections/legal/Matters'
-import { Activities } from './collections/legal/Activities'
-import { Dockets } from './collections/legal/Dockets'
-import { LegalDocuments } from './collections/legal/LegalDocuments'
-import { Invoices } from './collections/legal/Invoices'
-import { Tasks } from './collections/legal/Tasks'
-import { Expenses } from './collections/legal/Expenses'
-import { RetainerTransactions } from './collections/legal/RetainerTransactions'
-// Platform control plane
-import {
-  AuditLogs,
-  ImpersonationSessions,
-  ServiceGrants,
-  TenantMemberships,
-} from './collections/platform'
-// Ecommerce collections
-import { ProductCategories } from './collections/ecommerce/ProductCategories'
-import { Products } from './collections/ecommerce/Products'
-import { CatalogInquiries } from './collections/ecommerce/CatalogInquiries'
+import { CONTROL_PLANE_COLLECTIONS } from './platform/collections'
+import { rebuildAccessProjectionTask } from './platform/jobs'
+import { SERVICE_COLLECTIONS, SERVICE_MODULE_BY_COLLECTION } from './platform/services'
 import { seoPlugin } from '@payloadcms/plugin-seo'
 import { nestedDocsPlugin } from '@payloadcms/plugin-nested-docs'
 import { multiTenantPlugin } from '@payloadcms/plugin-multi-tenant'
@@ -53,18 +24,12 @@ import {
   SERVICE_ROLE_VALUES,
   SERVICE_SCOPE_FIELDS,
   SERVICE_SCOPES,
-  assignableServiceRoles,
-  assignableServiceScopes,
-  getAssignableTenantRoles,
-  isManagerAssignableServiceRole,
-  getManagerBranchIDs,
-  getRequestTenantID,
   isRequestServiceModuleEnabled,
-  isRequestTenantManager,
   isSuperAdmin as isPlatformSuperAdmin,
-  isTenantOwner,
   type ServiceModule,
 } from './access/legal/roles'
+import { terapkanBatasLayanan } from './access/serviceScope'
+import { fieldLabel } from './lib/legal/dashboard'
 import { mcpConfig } from './plugins/mcp'
 import { publicCatalogReadWhere, publicWebReadWhere } from './lib/platform/publicRead'
 import { impersonationAllowsControlPlane } from './lib/platform/impersonationTokens'
@@ -84,154 +49,41 @@ if (process.env.NODE_ENV === 'production' && (!payloadSecret || !databaseURL)) {
   throw new Error('PAYLOAD_SECRET dan DATABASE_URL wajib diisi pada lingkungan produksi.')
 }
 
-function optionValue(option: Option): string {
-  return typeof option === 'string' ? option : String(option.value)
-}
-
-type SelectFilterArgs = {
-  options: Option[]
-  req: any
-  siblingData: any
-}
-
-type RelationshipFilterArgs = {
-  req: any
-  siblingData: any
-}
-
-function siblingTenantInfo(siblingData: Record<string, unknown>) {
-  const tenant = siblingData?.tenant
-  if (!tenant || typeof tenant !== 'object') return null
-  return tenant as Record<string, unknown>
-}
-
 /**
- * Superadmin boleh menulis struktur keanggotaan (control plane), tetapi tidak
- * otomatis menjadi manager pada koleksi layanan tenant.
- */
-function canWriteTenantAssignments(req: any): boolean {
-  if (!req?.user) return false
-  if (isPlatformSuperAdmin(req.user)) return impersonationAllowsControlPlane(req.user)
-  return isRequestTenantManager(req)
-}
-
-/**
- * Shared layer adalah control plane: operator platform boleh melihat/mengelola
- * akun, anggota, cabang, media, dan redirect lintas tenant. Koleksi layanan
- * (halaman, matter, produk, ...) tetap memakai scope plugin — superadmin tidak
- * otomatis menjadi staf tenant.
+ * Lapisan bersama adalah kendali platform: operator platform boleh
+ * melihat/mengelola akun, anggota, cabang, media, dan pengalihan lintas ruang
+ * kerja. Koleksi layanan (halaman, perkara, produk, ...) tetap memakai cakupan
+ * plugin — pengelola platform tidak otomatis menjadi staf ruang kerja.
  */
 function controlPlaneAccessResultOverride({ accessKey, accessResult, req }: any) {
   if (!isPlatformSuperAdmin(req?.user)) return accessResult
   if (impersonationAllowsControlPlane(req.user)) return true
 
-  // Sesi terbatas tidak boleh menulis aset/struktur control plane. Untuk
-  // pembacaan, kembalikan constraint plugin agar tetap terikat tenant aktif.
+  // Sesi terbatas tidak boleh menulis aset/struktur kendali platform. Untuk
+  // pembacaan, kembalikan batasan plugin agar tetap terikat ruang kerja aktif.
   if (accessKey === 'read') return accessResult
   return false
 }
 
-function siblingTenantID(siblingData: Record<string, unknown>, req: any): string | null {
-  const tenant = siblingData?.tenant
-  if (tenant && typeof tenant === 'object') {
-    const id = (tenant as Record<string, unknown>).id
-    if (id !== null && id !== undefined && id !== '') return String(id)
-  }
-  if (typeof tenant === 'string' && tenant) return tenant
-  return getRequestTenantID(req)
-}
-
-function filterOptionsByValues(options: Option[], values: readonly string[]): Option[] {
-  return options.filter((option) => values.includes(optionValue(option)))
-}
-
-/** Dropdown tenant role mengikuti hierarki actor, bukan sekadar field access. */
-function tenantRoleFilterOptions({ options, req, siblingData }: SelectFilterArgs): Option[] {
-  const actor = req?.user
-  if (!actor) return []
-  return filterOptionsByValues(
-    options,
-    getAssignableTenantRoles(actor, siblingTenantID(siblingData, req), siblingTenantInfo(siblingData)),
-  )
-}
-
 /**
- * Dropdown role layanan sinkron dengan modul aktif, kategori organisasi Legal,
- * dan wewenang actor. Hook Users tetap memvalidasi terhadap data tenant asli.
- */
-function serviceRoleFilterOptions(module: ServiceModule) {
-  return ({ options, req, siblingData }: SelectFilterArgs): Option[] => {
-    const actor = req?.user
-    if (!actor) return []
-
-    const info = siblingTenantInfo(siblingData)
-    if (info) {
-      return filterOptionsByValues(options, assignableServiceRoles(actor, module, info))
-    }
-
-    // Klien REST/Local API boleh mengirim relationship tenant sebagai ID saja.
-    // Saat itu kategori/modul tenant belum tersedia di siblingData; beri opsi
-    // union yang masih aman (tanpa role padanan manager). Hook Users tetap
-    // memvalidasi terhadap data tenant asli di database.
-    if (siblingTenantID(siblingData, req)) {
-      return filterOptionsByValues(
-        options,
-        SERVICE_ROLE_VALUES[module].filter(
-          (role) => role === 'none' || isManagerAssignableServiceRole(module, role),
-        ),
-      )
-    }
-
-    return filterOptionsByValues(options, assignableServiceRoles(actor, module, info))
-  }
-}
-
-function serviceScopeFilterOptions({ options, req, siblingData }: SelectFilterArgs): Option[] {
-  const actor = req?.user
-  if (!actor) return []
-  return filterOptionsByValues(
-    options,
-    assignableServiceScopes(actor, siblingTenantID(siblingData, req)),
-  )
-}
-
-function serviceBranchFilterOptions({ req, siblingData }: RelationshipFilterArgs): Where | boolean {
-  const actor = req?.user
-  if (!actor) return false
-
-  const tenantID = siblingTenantID(siblingData, req)
-  if (!tenantID) return false
-
-  if (isRequestTenantManager(req)) {
-    // Owner lolos ke cabang mana pun pada tenant ini; manager cabang hanya
-    // mendapat daftar cabang yang memang ada di bawah wewenangnya.
-    if (isTenantOwner(actor, tenantID)) {
-      return { tenant: { equals: tenantID } }
-    }
-    const branchIDs = getManagerBranchIDs(actor, tenantID)
-    if (branchIDs.length > 0) return { id: { in: branchIDs } }
-  }
-
-  return false
-}
-
-/**
- * Access control Plugin multi-tenant di-AND-kan dengan modul aktif tenant.
- * Role saja tidak cukup: tenant tidak boleh memakai layanan yang tidak
- * diizinkan superadmin.
+ * Kendali akses plugin multi-tenant digabungkan dengan modul aktif ruang kerja.
+ * Peran saja tidak cukup: ruang kerja tidak boleh memakai layanan yang belum
+ * diizinkan pengelola platform.
  */
 function serviceModuleAccessOverride(module: ServiceModule, collectionSlug: string) {
   return async ({
     accessKey,
     accessResult,
     req,
+    data,
   }: {
     accessKey?: string
     accessResult: any
     req: any
+    data?: Record<string, unknown>
   }) => {
-    // Tamu publik hanya membaca konten Web Builder yang sudah publish.
-    // Penulisan REST/GraphQL tetap tertutup untuk anonymous.
+    // Tamu publik hanya membaca konten Web Builder yang sudah diterbitkan.
+    // Penulisan REST/GraphQL tetap tertutup untuk pengguna anonim.
     if (accessKey === 'read' && module === 'web-builder') {
       const publicWhere = await publicWebReadWhere(req, collectionSlug)
       if (publicWhere) return publicWhere
@@ -240,27 +92,35 @@ function serviceModuleAccessOverride(module: ServiceModule, collectionSlug: stri
       const publicWhere = await publicCatalogReadWhere(req, collectionSlug)
       if (publicWhere) return publicWhere
     }
-    return (await isRequestServiceModuleEnabled(req, module)) ? accessResult : false
-  }
-}
+    if (!(await isRequestServiceModuleEnabled(req, module))) return false
 
-const SERVICE_MODULE_BY_COLLECTION: Record<string, ServiceModule> = {
-  pages: 'web-builder',
-  posts: 'web-builder',
-  events: 'web-builder',
-  guests: 'web-builder',
-  contacts: 'legal-cases',
-  matters: 'legal-cases',
-  activities: 'legal-cases',
-  dockets: 'legal-cases',
-  'legal-documents': 'legal-cases',
-  invoices: 'legal-cases',
-  tasks: 'legal-cases',
-  expenses: 'legal-cases',
-  'retainer-transactions': 'legal-cases',
-  'product-categories': 'ecommerce-catalog',
-  products: 'ecommerce-catalog',
-  'catalog-inquiries': 'ecommerce-catalog',
+    // Jalur anonim sudah selesai di atas: konten publik memakai filter host,
+    // koleksi non-publik mempertahankan aturan bawaan koleksi. Batas layanan
+    // di bawah hanya untuk pengguna login.
+    if (!req?.user) return accessResult
+
+    // Legal memakai satu batas ruang kerja/cabang untuk semua jalur akses.
+    if (module === 'legal-cases') {
+      return terapkanBatasLayanan({ req, module, accessKey, accessResult, data })
+    }
+
+    // Web Builder dan E-Commerce memakai batas yang sama. Anggota tenant tanpa
+    // grant layanan hanya melihat konten publik; draft dan produk tersembunyi
+    // tetap tertutup lewat filter di bawah.
+    if (module === 'web-builder' || module === 'ecommerce-catalog') {
+      return terapkanBatasLayanan({
+        req,
+        module,
+        accessKey,
+        accessResult,
+        data,
+        collectionSlug,
+        allowTenantMemberWithoutGrant: true,
+      })
+    }
+
+    return accessResult
+  }
 }
 
 const moduleGatedCollections = Object.fromEntries(
@@ -281,41 +141,14 @@ export default buildConfig({
       afterLogin: ['@/components/admin/PocketIDButton'],
     },
   },
-  collections: [
-    Users,
-    Media,
-    Tenants,
-    Redirects,
-    Members,
-    Branches,
-    // Platform control plane
-    AuditLogs,
-    ImpersonationSessions,
-    TenantMemberships,
-    ServiceGrants,
-    Pages,
-    Themes,
-    Templates,
-    Posts,
-    Events,
-    Guests,
-    // Legal
-    Contacts,
-    Matters,
-    Activities,
-    Dockets,
-    LegalDocuments,
-    Invoices,
-    Tasks,
-    Expenses,
-    RetainerTransactions,
-    // E-Commerce
-    ProductCategories,
-    Products,
-    CatalogInquiries,
-  ],
+  collections: [...CONTROL_PLANE_COLLECTIONS, ...SERVICE_COLLECTIONS],
   editor: lexicalEditor(),
   secret: payloadSecret,
+  // Antarmuka Payload memakai Bahasa Indonesia sebagai fallback; terjemahan
+  // bawaan Payload sudah mencakup locale `id`.
+  i18n: {
+    fallbackLanguage: 'id',
+  },
   localization: {
     locales: [
       { label: 'Bahasa Indonesia', code: 'id' },
@@ -331,6 +164,9 @@ export default buildConfig({
     url: databaseURL,
   }),
   email: createEmailAdapter(),
+  jobs: {
+    tasks: [rebuildAccessProjectionTask],
+  },
   sharp,
   onInit: async (payload) => {
     await ensurePlatformTenant(payload)
@@ -348,55 +184,59 @@ export default buildConfig({
     multiTenantPlugin<Config>({
       collections: {
         ...moduleGatedCollections,
-        // Shared layer dipakai lintas core, jadi tidak digate modul tertentu.
+        // Lapisan bersama dipakai lintas inti, jadi tidak digerbang modul tertentu.
         members: { accessResultOverride: controlPlaneAccessResultOverride },
         branches: { accessResultOverride: controlPlaneAccessResultOverride },
         media: { accessResultOverride: controlPlaneAccessResultOverride },
         redirects: { accessResultOverride: controlPlaneAccessResultOverride },
       } as any,
       tenantsSlug: 'tenants',
-      // Superadmin tidak melewati scope tenant: keanggotaan eksplisit atau
-      // impersonasi yang disuntikkan afterRead yang menentukan jangkauan data.
+      // Pengelola platform tidak melewati cakupan ruang kerja: keanggotaan
+      // eksplisit atau akses sementara yang disuntikkan `afterRead` yang
+      // menentukan jangkauan data.
       userHasAccessToAllTenants: () => false,
       useUsersTenantFilter: false,
-      // Koleksi tenant adalah control plane: akses baca diatur sendiri oleh
-      // `tenantScopeForUser` (superadmin melihat semua, anggota hanya tenant
-      // miliknya). Plugin tidak boleh menyamakan "baca daftar tenant" dengan
-      // "akses ke semua dokumen tenant".
+      // Koleksi ruang kerja adalah kendali platform: akses baca diatur sendiri
+      // oleh `tenantScopeForUser` (pengelola platform melihat semua, anggota
+      // hanya ruang kerjanya). Plugin tidak boleh menyamakan "baca daftar ruang
+      // kerja" dengan "akses ke semua dokumen ruang kerja".
       useTenantsCollectionAccess: false,
       useTenantsListFilter: false,
       usersAccessResultOverride: controlPlaneAccessResultOverride,
       tenantsArrayField: {
-        // Role tenant dan role layanan disimpan di row keanggotaan tenant,
-        // sehingga scope plugin dan kewenangan memakai satu sumber kebenaran.
+        // Peran ruang kerja dan peran layanan disimpan pada baris keanggotaan,
+        // sehingga cakupan plugin dan kewenangan memakai satu sumber kebenaran.
+        // `users.tenants[]` adalah proyeksi turunan dari tenant-memberships
+        // dan service-grants. Proyeksi tidak boleh ditulis langsung, termasuk
+        // oleh pengelola, agar tidak ada dua jalur penulisan yang bisa diverge.
+        // Sinkronisasi internal memakai `overrideAccess: true` dan context flag.
         arrayFieldAccess: {
-          create: ({ req }) => canWriteTenantAssignments(req),
-          update: ({ req }) => canWriteTenantAssignments(req),
+          create: () => false,
+          update: () => false,
         },
         tenantFieldAccess: {
-          create: ({ req }) => canWriteTenantAssignments(req),
-          update: ({ req }) => canWriteTenantAssignments(req),
+          create: () => false,
+          update: () => false,
         },
         rowFields: [
           {
             name: 'tenantRole',
             type: 'select',
-            label: 'Role Tenant',
+            label: 'Peran ruang kerja',
             defaultValue: 'member',
             saveToJWT: true,
             options: ASSIGNABLE_TENANT_ROLES.map((value) => ({
               label:
                 value === 'owner'
-                  ? 'Manager Utama Tenant'
+                  ? 'Pengelola utama ruang kerja'
                   : value === 'branch_manager'
-                    ? 'Manager Cabang'
+                    ? 'Pengelola cabang'
                     : 'Anggota',
               value,
             })),
-            filterOptions: tenantRoleFilterOptions,
             access: {
-              create: ({ req }) => canWriteTenantAssignments(req),
-              update: ({ req }) => canWriteTenantAssignments(req),
+              create: () => false,
+              update: () => false,
             },
           },
           {
@@ -407,11 +247,11 @@ export default buildConfig({
             saveToJWT: true,
             admin: {
               description:
-                'Wajib tepat satu untuk Manager Cabang. Kosong untuk Manager Utama.',
+                'Wajib tepat satu untuk pengelola cabang. Kosong untuk pengelola utama.',
             },
             access: {
-              create: ({ req }) => canWriteTenantAssignments(req),
-              update: ({ req }) => canWriteTenantAssignments(req),
+              create: () => false,
+              update: () => false,
             },
           },
           ...(['web-builder', 'legal-cases', 'ecommerce-catalog'] as const).map((module) => [
@@ -420,39 +260,37 @@ export default buildConfig({
               type: 'select' as const,
               label:
                 module === 'web-builder'
-                  ? 'Role Web Builder'
+                  ? 'Peran Web Builder'
                   : module === 'legal-cases'
-                    ? 'Role Legal Management'
-                    : 'Role E-Commerce',
+                    ? 'Peran Legal Management'
+                    : 'Peran E-Commerce Katalog',
               saveToJWT: true,
               options: SERVICE_ROLE_VALUES[module].map((value) => ({
-                label: value === 'none' ? 'Tanpa akses' : value.replace(/_/g, ' '),
+                label: fieldLabel(value),
                 value,
               })),
-              filterOptions: serviceRoleFilterOptions(module),
               access: {
-                create: ({ req }: { req: any }) => canWriteTenantAssignments(req),
-                update: ({ req }: { req: any }) => canWriteTenantAssignments(req),
+                create: () => false,
+                update: () => false,
               },
             },
             {
               name: SERVICE_SCOPE_FIELDS[module],
               type: 'select' as const,
-              label: 'Scope Akses Layanan',
+              label: 'Cakupan akses layanan',
               saveToJWT: true,
               defaultValue: 'tenant',
               options: SERVICE_SCOPES.map((value) => ({
-                label: value === 'tenant' ? 'Seluruh cabang tenant' : 'Cabang tertentu',
+                label: value === 'tenant' ? 'Seluruh cabang ruang kerja' : 'Cabang tertentu',
                 value,
               })),
-              filterOptions: serviceScopeFilterOptions,
               admin: {
                 description:
-                  'Diberikan Manager Utama = seluruh cabang. Diberikan Manager Cabang = cabang saja.',
+                  'Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.',
               },
               access: {
-                create: ({ req }: { req: any }) => canWriteTenantAssignments(req),
-                update: ({ req }: { req: any }) => canWriteTenantAssignments(req),
+                create: () => false,
+                update: () => false,
               },
             },
             {
@@ -461,13 +299,12 @@ export default buildConfig({
               relationTo: 'branches' as const,
               label: 'Cabang Akses Layanan',
               saveToJWT: true,
-              filterOptions: serviceBranchFilterOptions,
               admin: {
-                description: 'Wajib diisi bila scope layanan = cabang tertentu.',
+                description: 'Wajib diisi bila cakupan layanan = cabang tertentu.',
               },
               access: {
-                create: ({ req }: { req: any }) => canWriteTenantAssignments(req),
-                update: ({ req }: { req: any }) => canWriteTenantAssignments(req),
+                create: () => false,
+                update: () => false,
               },
             },
           ]).flat(),

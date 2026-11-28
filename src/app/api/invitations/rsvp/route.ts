@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { isRsvpOpen } from '@/lib/webbuilder/invitationContext'
 import { normalizeInvitationKey } from '@/lib/webbuilder/invitationLink'
 import { loadInvitation, toEventInfo } from '@/lib/webbuilder/invitations'
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
     return fail('Konfirmasi gagal disimpan. Silakan coba lagi.', 500)
   }
 
-  await invalidateContent([CACHE_TAGS.invitations])
+  await emitServiceEvent('webbuilder.invitation.changed')
 
   return NextResponse.json({ ok: true, status, pax: finalPax })
 }

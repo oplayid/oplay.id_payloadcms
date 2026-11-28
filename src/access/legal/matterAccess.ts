@@ -95,7 +95,7 @@ export const matterUpdateAccess: Access = ({ req }) => {
 export const matterDeleteAccess: Access = ({ req }) =>
   hasRequestServiceRole(req, 'legal-cases', ...LEGAL_LEADERSHIP_ROLES)
 
-/** Admin-panel/nav visibility: hanya pengguna dengan akses penuh Legal Cases. */
+/** Visibilitas panel admin/navigasi: hanya pengguna dengan akses penuh Legal Management. */
 export const matterAdminAccess: Access = ({ req }) => {
   if (canRequestAccessService(req, 'legal-cases')) return true
   return isRequestLegalAssignment(req)

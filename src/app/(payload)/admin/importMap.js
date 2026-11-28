@@ -30,6 +30,7 @@ import { MetaTitleComponent as MetaTitleComponent_a8a977ebc872c5d5ea7ee689724c08
 import { MetaDescriptionComponent as MetaDescriptionComponent_a8a977ebc872c5d5ea7ee689724c0860 } from '@payloadcms/plugin-seo/client'
 import { MetaImageComponent as MetaImageComponent_a8a977ebc872c5d5ea7ee689724c0860 } from '@payloadcms/plugin-seo/client'
 import { PreviewComponent as PreviewComponent_a8a977ebc872c5d5ea7ee689724c0860 } from '@payloadcms/plugin-seo/client'
+import { SlugField as SlugField_2b8867833a34864a02ddf429b0728a40 } from '@payloadcms/next/client'
 import { default as default_8d4c9f031cc919a7072ea0d91ece695b } from '@/components/admin/InvitationShareField'
 import { default as default_0f517ae7e760220b1fc0b776e3cb8c1f } from '@/components/admin/GuestImportAction'
 import { default as default_921c6c13f8422b277b225b1d581cdfa7 } from '@/components/admin/GuestImportBanner'
@@ -74,6 +75,7 @@ export const importMap = {
   "@payloadcms/plugin-seo/client#MetaDescriptionComponent": MetaDescriptionComponent_a8a977ebc872c5d5ea7ee689724c0860,
   "@payloadcms/plugin-seo/client#MetaImageComponent": MetaImageComponent_a8a977ebc872c5d5ea7ee689724c0860,
   "@payloadcms/plugin-seo/client#PreviewComponent": PreviewComponent_a8a977ebc872c5d5ea7ee689724c0860,
+  "@payloadcms/next/client#SlugField": SlugField_2b8867833a34864a02ddf429b0728a40,
   "@/components/admin/InvitationShareField#default": default_8d4c9f031cc919a7072ea0d91ece695b,
   "@/components/admin/GuestImportAction#default": default_0f517ae7e760220b1fc0b776e3cb8c1f,
   "@/components/admin/GuestImportBanner#default": default_921c6c13f8422b277b225b1d581cdfa7,

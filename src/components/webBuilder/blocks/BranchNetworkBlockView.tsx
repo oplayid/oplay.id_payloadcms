@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import { translate } from '@/i18n/messages'
+
 export type BranchNetworkRow = {
   name: string
   city?: string | null
@@ -17,7 +19,7 @@ type Props = {
     limit?: number
   }
   siteContext?: { tenantID?: string; locale?: string }
-  /** Data dari fetch server (SSR). Saat kosong, view mengambil via REST untuk Live Preview. */
+  /** Data dari pengambilan peladen (SSR). Saat kosong, tampilan mengambil via REST untuk pratinjau langsung. */
   branches?: BranchNetworkRow[]
 }
 
@@ -34,8 +36,9 @@ type BranchDoc = {
  * Dipakai oleh registry Live Preview agar paket Payload tidak masuk client bundle.
  */
 export default function BranchNetworkBlockView({ data, siteContext, branches: serverBranches }: Props) {
-  const title = data?.title || 'Jaringan Cabang'
-  const subtitle = data?.subtitle || 'Lokasi layanan kami'
+  const locale = siteContext?.locale
+  const title = data?.title || translate(locale, 'webbuilder.branch.title')
+  const subtitle = data?.subtitle || translate(locale, 'webbuilder.branch.subtitle')
   const limit = typeof data?.limit === 'number' && data.limit > 0 ? Math.min(data.limit, 50) : 24
 
   const [fetchedBranches, setFetchedBranches] = useState<BranchNetworkRow[]>([])
@@ -78,7 +81,7 @@ export default function BranchNetworkBlockView({ data, siteContext, branches: se
         )
       })
       .catch(() => {
-        // Biarkan daftar kosong bila fetch gagal.
+        // Biarkan daftar kosong bila pengambilan gagal.
       })
 
     return () => {
@@ -94,7 +97,9 @@ export default function BranchNetworkBlockView({ data, siteContext, branches: se
         <p className="text-muted-foreground mt-2">{subtitle}</p>
       </div>
       {branches.length === 0 ? (
-        <p className="text-center text-muted-foreground">Belum ada data cabang.</p>
+        <p className="text-center text-muted-foreground">
+          {translate(locale, 'webbuilder.branch.empty')}
+        </p>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {branches.map((b, i) => (
@@ -102,7 +107,9 @@ export default function BranchNetworkBlockView({ data, siteContext, branches: se
               <div className="font-medium">
                 {b.name}
                 {b.isMainBranch ? (
-                  <span className="ml-2 text-xs text-primary">(Kantor Pusat)</span>
+                  <span className="ml-2 text-xs text-primary">
+                    ({translate(locale, 'webbuilder.branch.mainBranch')})
+                  </span>
                 ) : null}
               </div>
               {b.city ? <div className="text-sm text-muted-foreground">{b.city}</div> : null}

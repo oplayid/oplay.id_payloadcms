@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
+import { translate } from '@/i18n/messages'
 import { formatDeadlineDate } from '@/lib/webbuilder/formatDate'
 import {
   isRsvpOpen,
@@ -55,7 +56,7 @@ function RsvpForm({
   const { guest, event, locale, key } = context
   const deadlineLabel = formatDeadlineDate(event.rsvpDeadline, locale)
 
-  const [isOpen, setIsOpen] = useState(() => isRsvpOpen({ event }))
+  const [isOpen] = useState(() => isRsvpOpen({ event }))
   const [status, setStatus] = useState<'attending' | 'not_attending'>(
     guest.rsvpStatus === 'not_attending' ? 'not_attending' : 'attending',
   )
@@ -69,11 +70,6 @@ function RsvpForm({
   const [savedStatus, setSavedStatus] = useState<InvitationRsvpStatus>(guest.rsvpStatus)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
-
-  // Evaluasi ulang di client agar deadline tetap akurat setelah hidrasi.
-  useEffect(() => {
-    setIsOpen(isRsvpOpen({ event }))
-  }, [event])
 
   const paxOptions = useMemo(
     () => Array.from({ length: Math.max(1, guest.pax) }, (_, index) => index + 1),
@@ -238,11 +234,7 @@ function RsvpForm({
                   onChange={(changeEvent) => setMessage(changeEvent.target.value)}
                   rows={4}
                   maxLength={700}
-                  placeholder={
-                    locale === 'en'
-                      ? 'Write your wishes for the happy couple...'
-                      : 'Tuliskan ucapan dan doa untuk kedua mempelai...'
-                  }
+                  placeholder={translate(locale, 'webbuilder.invitation.wishesPlaceholder')}
                   className="w-full border border-(--theme-border) bg-(--theme-bg) px-3 py-2 text-sm text-(--theme-text)"
                   style={{ borderRadius: 'var(--theme-radius-box)' }}
                 />

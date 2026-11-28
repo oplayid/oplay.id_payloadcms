@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { catalogEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
@@ -9,7 +10,7 @@ export const CatalogInquiries: CollectionConfig = {
     plural: 'Pertanyaan Katalog',
   },
   admin: {
-    group: 'E-Commerce Catalog',
+    group: adminGroupLabel('ecommerce'),
     useAsTitle: 'customerName',
     defaultColumns: ['customerName', 'customerPhone', 'product', 'status', 'tenant'],
     description: 'Lead/pertanyaan dari katalog (opsional, sebelum checkout WhatsApp).',

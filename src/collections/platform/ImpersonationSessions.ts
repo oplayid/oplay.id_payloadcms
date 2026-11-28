@@ -1,7 +1,8 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { randomUUID } from 'node:crypto'
 import { APIError, type CollectionConfig } from 'payload'
 import { isSuperAdmin } from '@/access'
-import { SERVICE_MODULES } from '@/access/legal/roles'
+import { SERVICE_MODULE_LABELS, SERVICE_MODULES } from '@/access/legal/roles'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
@@ -16,11 +17,11 @@ export const ImpersonationSessions: CollectionConfig = {
     plural: 'Sesi Impersonasi',
   },
   admin: {
-    group: 'Platform',
+    group: adminGroupLabel('platform'),
     useAsTitle: 'tenant',
     defaultColumns: ['actor', 'tenant', 'status', 'expiresAt'],
     description:
-      'Akses support superadmin ke tenant tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.',
+      'Akses bantuan pengelola platform ke ruang kerja tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.',
   },
   access: {
     read: ({ req }) => isSuperAdmin(req.user),
@@ -48,32 +49,32 @@ export const ImpersonationSessions: CollectionConfig = {
 
         if (operation === 'create' && !next.token) next.token = randomUUID()
         if (!isSuperAdmin(req.user) && req.context?.skipImpersonationValidation !== true) {
-          throw new APIError('Hanya superadmin yang dapat membuat sesi impersonasi.', 403)
+          throw new APIError('Hanya pengelola platform yang dapat membuat sesi akses sementara.', 403)
         }
         if (operation === 'create') {
           const actorID = relationID(req.user?.id)
           const requestedActor = relationID(next.actor)
           if (!actorID) throw new APIError('Sesi pengguna tidak ditemukan.', 401)
           if (requestedActor && requestedActor !== actorID && req.context?.skipImpersonationValidation !== true) {
-            throw new APIError('Sesi impersonasi hanya dapat dibuat untuk diri sendiri.', 403)
+            throw new APIError('Sesi akses sementara hanya dapat dibuat untuk diri sendiri.', 403)
           }
           next.actor = actorID
         }
         if (operation === 'create' && !relationID(next.tenant)) {
-          throw new APIError('Tenant tujuan wajib dipilih.', 400)
+          throw new APIError('Ruang kerja tujuan wajib dipilih.', 400)
         }
         if (operation === 'create' && !next.reason) {
-          throw new APIError('Alasan impersonasi wajib diisi.', 400)
+          throw new APIError('Alasan akses sementara wajib diisi.', 400)
         }
         if (operation === 'create') {
           const expiresAt = next.expiresAt
             ? new Date(String(next.expiresAt))
             : new Date(Date.now() + 30 * 60 * 1000)
           if (Number.isNaN(expiresAt.getTime())) {
-            throw new APIError('expiresAt tidak valid.', 400)
+            throw new APIError('Waktu kedaluwarsa tidak valid.', 400)
           }
           if (expiresAt.getTime() > Date.now() + MAX_LIFETIME_MS) {
-            throw new APIError('Durasi impersonasi maksimal 24 jam.', 400)
+            throw new APIError('Durasi akses sementara maksimal 24 jam.', 400)
           }
           next.expiresAt = expiresAt.toISOString()
 
@@ -87,7 +88,7 @@ export const ImpersonationSessions: CollectionConfig = {
         } else if (next.expiresAt) {
           const expiresAt = new Date(String(next.expiresAt))
           if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() > Date.now() + MAX_LIFETIME_MS) {
-            throw new APIError('Durasi impersonasi maksimal 24 jam.', 400)
+            throw new APIError('Durasi akses sementara maksimal 24 jam.', 400)
           }
         }
         if (next.status === 'revoked' && !next.revokedAt) {
@@ -151,7 +152,11 @@ export const ImpersonationSessions: CollectionConfig = {
       type: 'select',
       hasMany: true,
       defaultValue: ['platform'],
-      options: IMPERSONATION_SCOPES.map((value) => ({ label: value, value })),
+      options: IMPERSONATION_SCOPES.map((value) => ({
+        label:
+          value === 'platform' ? 'Platform' : SERVICE_MODULE_LABELS[value as (typeof SERVICE_MODULES)[number]],
+        value,
+      })),
     },
     {
       name: 'status',

@@ -2,6 +2,7 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 import type { CollectionSlug } from 'payload'
 
+import { translate } from '@/i18n/messages'
 import { isSmtpEmailConfigured } from '@/lib/email'
 import { resolveTenantEmailIdentity } from '@/lib/platform/tenantEmail'
 
@@ -52,15 +53,16 @@ const asDate = (value: unknown): Date | null => {
 
 /**
  * GET /api/cron/docket-reminders
- * Protected by CRON_SECRET; finds dockets in the next 72 hours that have not
- * been reminded yet, best-effort sends email, and marks each as reminded.
+ * Dilindungi `CRON_SECRET`; mencari agenda dalam 72 jam ke depan yang belum
+ * diingatkan, mengirim surat elektronik dengan usaha terbaik, lalu menandai
+ * masing-masing sebagai sudah diingatkan.
  */
 export async function GET(request: Request): Promise<Response> {
   const cronSecret = process.env.CRON_SECRET
   const authorization = request.headers.get('authorization') ?? ''
 
   if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 })
+    return Response.json({ error: translate('id', 'errors.unauthorized') }, { status: 401 })
   }
 
   const payload = await getPayload({ config })
@@ -105,7 +107,7 @@ export async function GET(request: Request): Promise<Response> {
         ? Math.round(((startsAt.getTime() - now.getTime()) / 3_600_000) * 10) / 10
         : 0
 
-      // `depth: 1` normally populates PICs; accept raw IDs as well.
+      // `depth: 1` biasanya mengisi penanggung jawab; terima juga ID mentah.
       const picEntries = Array.isArray(docket.pic) ? docket.pic : []
       const recipients = picEntries
         .map((person) => (person && typeof person === 'object' && 'email' in person ? asText((person as PersonDoc).email) : ''))
@@ -139,7 +141,7 @@ export async function GET(request: Request): Promise<Response> {
           }
         } catch (error) {
           payload.logger.error({
-            msg: 'Could not resolve docket PIC emails',
+            msg: translate('id', 'email.docket.unresolvedPicLog'),
             err: error instanceof Error ? error.message : String(error),
           })
         }
@@ -159,26 +161,28 @@ export async function GET(request: Request): Promise<Response> {
           await payload.sendEmail({
             ...(identity ? { from: identity.from, replyTo: identity.replyTo } : {}),
             to: recipients.join(', '),
-            subject: `Docket reminder: ${title || 'Upcoming legal deadline'}`,
+            subject: translate('id', 'email.docket.subject', {
+              title: title || translate('id', 'email.docket.fallbackTitle'),
+            }),
             text: [
-              `Matter: ${matterTitle || matterId || '-'}`,
-              `Event: ${title || '-'}`,
-              `Starts at: ${startsAt.toISOString()}`,
-              `Time remaining: ${hoursUntil} hour(s)`,
+              `${translate('id', 'email.docket.matterLabel')}: ${matterTitle || matterId || '-'}`,
+              `${translate('id', 'email.docket.eventLabel')}: ${title || '-'}`,
+              `${translate('id', 'email.docket.startsAtLabel')}: ${startsAt.toISOString()}`,
+              `${translate('id', 'email.docket.timeRemainingLabel')}: ${hoursUntil} ${translate('id', 'email.docket.hoursUnit')}`,
             ].join('\n'),
           })
           emailSent = true
         } catch (error) {
           emailError = error instanceof Error ? error.message : String(error)
           payload.logger.error({
-            msg: 'Docket reminder email failed',
+            msg: translate('id', 'email.docket.emailFailedLog'),
             docketId: docket.id,
             err: emailError,
           })
         }
       } else if (recipients.length > 0 && startsAt) {
         payload.logger.warn({
-          msg: 'Docket reminder tidak dikirim karena SMTP belum dikonfigurasi',
+          msg: translate('id', 'email.docket.noSmtpLog'),
           docketId: docket.id,
         })
       }
@@ -214,9 +218,9 @@ export async function GET(request: Request): Promise<Response> {
     })
   } catch (error) {
     payload.logger.error({
-      msg: 'Docket reminders job failed',
+      msg: translate('id', 'errors.docketJobFailed'),
       err: error instanceof Error ? error.message : String(error),
     })
-    return Response.json({ error: 'Docket reminders job failed' }, { status: 500 })
+    return Response.json({ error: translate('id', 'errors.docketJobFailed') }, { status: 500 })
   }
 }

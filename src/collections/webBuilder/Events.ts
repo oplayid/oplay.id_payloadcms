@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import type { User } from '@/payload-types'
 import {
@@ -7,7 +8,7 @@ import {
   webEditorAccess,
 } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { isValidSlug, slugifyValue } from '@/lib/webbuilder/slug'
 
 /**
@@ -27,14 +28,14 @@ export const Events: CollectionConfig = {
     plural: 'Acara',
   },
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'title',
     defaultColumns: ['title', 'dateStart', 'venueName', '_status', 'tenant'],
     description:
       'Data acara + halaman desain undangan. Setelah acara dibuat, tambahkan tamu di menu "Tamu Undangan".',
   },
   versions: {
-    // Tanpa autosave: form "Create New" tidak membuat draft kosong, sehingga
+    // Tanpa simpan otomatis: formulir "Buat baru" tidak membuat draf kosong, sehingga
     // halaman admin tidak pernah blank. Draft tetap didukung untuk menyusun
     // acara sebelum dipublikasikan.
     drafts: true,
@@ -115,12 +116,12 @@ export const Events: CollectionConfig = {
     ],
     afterChange: [
       async () => {
-        await invalidateContent([CACHE_TAGS.events, CACHE_TAGS.invitations])
+        await emitServiceEvent('webbuilder.event.changed')
       },
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.events, CACHE_TAGS.invitations])
+        await emitServiceEvent('webbuilder.event.changed')
       },
     ],
   },

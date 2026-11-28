@@ -1,11 +1,13 @@
-import { CollectionConfig } from 'payload'
+import { adminGroupLabel } from '@/i18n/adminGroups'
+import { slugField, type CollectionConfig } from 'payload'
 import { superAdminOnly } from '@/access'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
+import { slugifyForPayload } from '@/lib/webbuilder/slug'
 
 export const Themes: CollectionConfig = {
   slug: 'themes',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'slug', 'updatedAt'],
   },
@@ -20,12 +22,12 @@ export const Themes: CollectionConfig = {
   hooks: {
     afterChange: [
       async () => {
-        await invalidateContent([CACHE_TAGS.themes])
+        await emitServiceEvent('webbuilder.theme.changed')
       },
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.themes])
+        await emitServiceEvent('webbuilder.theme.changed')
       },
     ],
   },
@@ -34,20 +36,22 @@ export const Themes: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Tema (Contoh: Default Main Theme)',
+      label: 'Nama tema (contoh: tema utama bawaan)',
     },
-    {
-      name: 'slug',
-      type: 'text',
-      required: true,
-      unique: true,
-      label: 'Slug Tema',
-    },
+    slugField({
+      useAsSlug: 'name',
+      slugify: slugifyForPayload,
+      overrides: (field) => {
+        const text = field.fields.find((item) => item.type === 'text' && item.name === 'slug')
+        if (text?.type === 'text') text.label = 'Slug Tema'
+        return field
+      },
+    }),
     {
       name: 'themeData',
       type: 'json',
       required: true,
-      label: 'Konfigurasi JSON Tema',
+      label: 'Konfigurasi JSON tema',
       admin: {
         description:
           'Tempelkan (paste) struktur JSON tema lengkap yang berisi colors, fonts, effects, dan layout di sini.',

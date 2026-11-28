@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import type { InvitationBlockContext } from '@/lib/webbuilder/invitationContext'
 import { formatEventDateRange, formatEventTimeRange } from '@/lib/webbuilder/formatDate'
 import { invitationDisplay, InvitationBlockProps, InvitationOnlyNotice } from './shared'
@@ -84,17 +84,6 @@ export default function EventHeroBlock({
 
 function EventHero({ data, context }: { data: EventHeroData; context: InvitationBlockContext }) {
   const { event, locale } = context
-  const [entered, setEntered] = useState(false)
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setEntered(true)
-      return
-    }
-    const timer = window.setTimeout(() => setEntered(true), 60)
-    return () => window.clearTimeout(timer)
-  }, [])
-
   const image = imageURL(data.backgroundImage) || imageURL(event.cover)
   const variant = data.variant || 'hero-arch'
   const usePhoto = variant === 'hero-photo' && Boolean(image)
@@ -106,9 +95,7 @@ function EventHero({ data, context }: { data: EventHeroData; context: Invitation
   const overlay = Math.min(95, Math.max(0, Number(data.overlayOpacity ?? 58))) / 100
 
   const enter = (delay: number): React.CSSProperties => ({
-    opacity: entered ? 1 : 0,
-    transform: entered ? 'translateY(0)' : 'translateY(18px)',
-    transition: `opacity 900ms cubic-bezier(0.16,1,0.3,1) ${delay}ms, transform 900ms cubic-bezier(0.16,1,0.3,1) ${delay}ms`,
+    animationDelay: `${delay}ms`,
   })
 
   const venueLine = [event.venueName, event.address].filter(Boolean).join(' · ')
@@ -143,7 +130,7 @@ function EventHero({ data, context }: { data: EventHeroData; context: Invitation
         </div>
 
         <div className="relative z-10 w-full px-6 pb-16 pt-40 text-center md:px-12 md:pb-24">
-          <div style={enter(80)} className="mx-auto w-full max-w-3xl">
+          <div className="invitation-enter mx-auto w-full max-w-3xl" style={enter(80)}>
             {data.eyebrow ? (
               <p className="text-[10px] uppercase tracking-[0.5em] text-white/75">{data.eyebrow}</p>
             ) : null}
@@ -189,7 +176,7 @@ function EventHero({ data, context }: { data: EventHeroData; context: Invitation
       </div>
 
       <div className="relative z-10 mx-auto w-full max-w-4xl px-6 text-center md:px-10">
-        <div style={enter(60)}>
+        <div className="invitation-enter" style={enter(60)}>
           {data.eyebrow ? (
             <p className="text-[10px] font-medium uppercase tracking-[0.5em] text-(--theme-muted)">
               {data.eyebrow}
@@ -204,14 +191,14 @@ function EventHero({ data, context }: { data: EventHeroData; context: Invitation
           </h1>
         </div>
 
-        <div style={enter(160)} className="mx-auto mt-8 flex max-w-xl items-center justify-center gap-4">
+        <div className="invitation-enter mx-auto mt-8 flex max-w-xl items-center justify-center gap-4" style={enter(160)}>
           <span className="h-px flex-1 bg-(--theme-border)" />
           <span className="h-1.5 w-1.5 rotate-45 bg-(--theme-primary)" aria-hidden="true" />
           <span className="h-px flex-1 bg-(--theme-border)" />
         </div>
 
         {variant === 'hero-arch' && image ? (
-          <div style={enter(220)} className="relative mx-auto mt-10 w-full max-w-md">
+          <div className="invitation-enter relative mx-auto mt-10 w-full max-w-md" style={enter(220)}>
             <div
               className="relative overflow-hidden border border-(--theme-border) bg-(--theme-surface)"
               style={{
@@ -237,7 +224,7 @@ function EventHero({ data, context }: { data: EventHeroData; context: Invitation
           </div>
         ) : null}
 
-        <div style={enter(300)} className="mt-10">
+        <div className="invitation-enter mt-10" style={enter(300)}>
           {data.showDate !== false || data.showTime !== false ? (
             <p className="text-base font-medium text-(--theme-text) md:text-lg">
               {[dateLabel, data.showTime !== false ? timeLabel : ''].filter(Boolean).join(' · ')}

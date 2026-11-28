@@ -1,8 +1,8 @@
 /**
- * Client-safe labels and navigation map for the custom internal workspace.
+ * Label dan peta navigasi yang aman untuk klien pada ruang kerja internal.
  *
- * This file intentionally has no server-only imports so both server pages and
- * client components can use the same Indonesian wording.
+ * Berkas ini sengaja tidak mengimpor modus khusus peladen agar halaman peladen
+ * dan komponen klien memakai kata-kata Bahasa Indonesia yang sama.
  */
 
 import {
@@ -10,38 +10,39 @@ import {
   hasServiceRoleForTenant,
   isSuperAdmin,
   isTenantManager,
+  SERVICE_MODULE_LABELS,
   type ServiceModule,
 } from '@/access/legal/roles'
 
 
 export const ROLE_LABELS: Record<string, string> = {
-  superadmin: 'Superadmin',
-  member: 'Member',
-  managing_partner: 'Mitra Pengelola',
-  senior_associate: 'Pengacara Senior',
+  superadmin: 'Pengelola platform',
+  member: 'Anggota',
+  managing_partner: 'Mitra pengelola',
+  senior_associate: 'Pengacara senior',
   associate: 'Pengacara',
-  paralegal: 'Asisten Hukum',
+  paralegal: 'Asisten hukum',
   finance: 'Keuangan',
   direktur: 'Direktur',
-  pengacara_publik: 'Pengacara Publik',
+  pengacara_publik: 'Pengacara publik',
   bendahara: 'Bendahara',
   administrasi: 'Administrasi',
-  internship: 'Magang / Internship',
-  lawfirm: 'Firma Hukum',
-  'legal-aid': 'Organisasi Bantuan Hukum (LBH/OBH)',
+  internship: 'Magang',
+  lawfirm: 'Firma hukum',
+  'legal-aid': 'Organisasi bantuan hukum (LBH/OBH)',
   client: 'Klien',
-  owner: 'Manager Utama',
-  branch_manager: 'Manager Cabang',
-  editor: 'Editor',
-  marketing: 'Marketing',
+  owner: 'Pengelola utama',
+  branch_manager: 'Pengelola cabang',
+  editor: 'Penyunting',
+  marketing: 'Pemasaran',
   staff: 'Staf',
-  manager: 'Manajer (Legacy)',
+  manager: 'Pengelola (lawas)',
   viewer: 'Pembaca',
-  none: 'Tanpa Akses',
+  none: 'Tanpa akses',
 }
 
 const EXTRA_LABELS: Record<string, string> = {
-  // Field labels that are not covered by statusLabel() in formatters.ts
+  // Label kolom yang belum tercakup oleh statusLabel() pada formatters.ts
   individual: 'Perorangan',
   company: 'Badan Hukum',
   corporation: 'Badan Hukum',
@@ -91,7 +92,7 @@ const EXTRA_LABELS: Record<string, string> = {
   refunded: 'Dikembalikan',
 }
 
-/** Indonesian labels for Payload field names used in forms, tables, and details. */
+/** Label Bahasa Indonesia untuk nama kolom Payload pada formulir, tabel, dan detail. */
 const FIELD_LABELS: Record<string, string> = {
   alt: 'Teks Alternatif',
   activityType: 'Jenis Aktivitas',
@@ -176,6 +177,7 @@ const FIELD_LABELS: Record<string, string> = {
 export function fieldLabel(value?: string | null): string {
   if (!value) return '—'
   const key = String(value)
+  if (SERVICE_MODULE_LABELS[key as ServiceModule]) return SERVICE_MODULE_LABELS[key as ServiceModule]
   if (ROLE_LABELS[key]) return ROLE_LABELS[key]
   if (EXTRA_LABELS[key]) return EXTRA_LABELS[key]
   if (FIELD_LABELS[key]) return FIELD_LABELS[key]
@@ -186,7 +188,7 @@ export function fieldLabel(value?: string | null): string {
     .replace(/\b\w/gu, (character) => character.toUpperCase())
 }
 
-/** Best-effort label for a Payload relationship (ID or populated document). */
+/** Label sederhana untuk relasi Payload (ID atau dokumen yang sudah diisi). */
 export function relationLabel(value: unknown): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'string' || typeof value === 'number') return String(value)
@@ -209,7 +211,7 @@ export function initials(name?: string | null): string {
   return `${parts[0][0] ?? ''}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toUpperCase()
 }
 
-/** Semantic colour classes for status-like badges. */
+/** Kelas warna semantik untuk lencana status. */
 export function badgeTone(value?: string | null): string {
   const key = String(value ?? '').toLowerCase()
   if (['approved', 'paid', 'done', 'open', 'closed_won', 'sent'].includes(key)) {
@@ -253,9 +255,10 @@ export type NavGroup = {
 }
 
 /**
- * Role layanan memakai satu nama per kategori: `editor` untuk Web Builder dan
- * `marketing` untuk E-Commerce. Legal tetap banyak role. Superadmin/manager utama/
- * manager cabang mendapatkan role layanan otomatis lewat `getUserServiceGrant`.
+ * Peran layanan memakai satu nama per kategori: `editor` untuk Web Builder dan
+ * `marketing` untuk E-Commerce Katalog. Legal tetap memakai banyak peran.
+ * Pengelola platform, pengelola utama, dan pengelola cabang mendapat peran layanan
+ * otomatis lewat `getUserServiceGrant`.
  */
 const WEB_MENU_ROLES = ['editor']
 const CATALOG_MENU_ROLES = ['marketing']
@@ -447,9 +450,9 @@ function roleAllowed(
 }
 
 /**
- * Menu dashboard mengikuti modul aktif tenant dan role per kategori layanan.
- * Superadmin mendapat menu control plane terlepas dari tenant, tetapi menu
- * layanan tetap mengikuti modul yang ia aktifkan pada tenant aktif.
+ * Menu dasbor mengikuti modul aktif ruang kerja dan peran per kategori layanan.
+ * Pengelola platform mendapat menu kendali terlepas dari ruang kerja, tetapi menu
+ * layanan tetap mengikuti modul yang ia aktifkan pada ruang kerja aktif.
  */
 export function getVisibleNavGroups(
   enabledModules: readonly unknown[] | string | null | undefined,

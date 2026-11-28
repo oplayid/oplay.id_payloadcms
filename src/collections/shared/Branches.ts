@@ -1,6 +1,7 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { sharedAssetEditorAccess } from '@/access'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 
 export const Branches: CollectionConfig = {
   slug: 'branches',
@@ -9,7 +10,7 @@ export const Branches: CollectionConfig = {
     plural: 'Cabang',
   },
   admin: {
-    group: 'Shared',
+    group: adminGroupLabel('shared'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'city', 'isMainBranch', 'tenant'],
     description: 'Cabang/kantor tenant (mis. Kantor Pusat dan cabang wilayah).',
@@ -47,7 +48,7 @@ export const Branches: CollectionConfig = {
     ],
     afterChange: [
       async ({ req }) => {
-        await invalidateContent([CACHE_TAGS.branches])
+        await emitServiceEvent('shared.branch.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
@@ -58,7 +59,7 @@ export const Branches: CollectionConfig = {
     ],
     afterDelete: [
       async ({ req }) => {
-        await invalidateContent([CACHE_TAGS.branches])
+        await emitServiceEvent('shared.branch.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
@@ -102,7 +103,7 @@ export const Branches: CollectionConfig = {
       name: 'showOnWebsite',
       type: 'checkbox',
       defaultValue: true,
-      label: 'Tampilkan di website publik',
+      label: 'Tampilkan di situs web publik',
       admin: {
         description: 'Blok jaringan cabang publik hanya menampilkan cabang yang ditandai ini.',
       },

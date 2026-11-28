@@ -1,6 +1,8 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type Access, type CollectionConfig, type Where } from 'payload'
 
 import {
+  SERVICE_MODULE_LABELS,
   SERVICE_MODULES,
   SERVICE_ROLE_VALUES,
   canAssignServiceGrant,
@@ -13,6 +15,7 @@ import {
   isSuperAdmin,
   type ServiceModule,
 } from '@/access/legal/roles'
+import { fieldLabel } from '@/lib/legal/dashboard'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
 import { syncMembershipsToUser } from '@/lib/platform/membershipMirror'
@@ -65,11 +68,11 @@ export const ServiceGrants: CollectionConfig = {
   slug: 'service-grants',
   labels: { singular: 'Grant Layanan', plural: 'Grant Layanan' },
   admin: {
-    group: 'Platform',
+    group: adminGroupLabel('platform'),
     useAsTitle: 'role',
     defaultColumns: ['user', 'tenant', 'module', 'role', 'scope'],
     description:
-      'Satu role aktif per layanan per tenant. Sinkron otomatis ke users.tenants[].',
+      'Satu peran aktif per layanan per ruang kerja. Sinkron otomatis ke users.tenants[].',
   },
   access: {
     read: ({ req }) => grantReadWhere(req.user),
@@ -94,8 +97,8 @@ export const ServiceGrants: CollectionConfig = {
         const next = { ...(data as Record<string, unknown>) }
         const tenantID = relationID(next.tenant ?? (originalDoc as Record<string, unknown>)?.tenant)
         const userID = relationID(next.user ?? (originalDoc as Record<string, unknown>)?.user)
-        if (!tenantID) throw new APIError('Tenant wajib dipilih.', 400)
-        if (!userID) throw new APIError('User wajib dipilih.', 400)
+        if (!tenantID) throw new APIError('Ruang kerja wajib dipilih.', 400)
+        if (!userID) throw new APIError('Pengguna wajib dipilih.', 400)
         next.tenant = tenantID
         next.user = userID
 
@@ -112,7 +115,7 @@ export const ServiceGrants: CollectionConfig = {
         else delete next.branch
 
         if (next.role !== 'none' && !(SERVICE_ROLE_VALUES[serviceKey] as readonly unknown[]).includes(next.role)) {
-          throw new APIError('Role layanan tidak dikenal.', 400)
+          throw new APIError('Peran layanan tidak dikenal.', 400)
         }
 
         if (!req.user) throw new APIError('Sesi pengguna tidak ditemukan.', 401)
@@ -145,7 +148,7 @@ export const ServiceGrants: CollectionConfig = {
             req,
           })
           if (relationID(branch.tenant) !== tenantID) {
-            throw new APIError('Cabang tidak milik tenant yang dipilih.', 400)
+            throw new APIError('Cabang tidak milik ruang kerja yang dipilih.', 400)
           }
         }
 
@@ -164,7 +167,7 @@ export const ServiceGrants: CollectionConfig = {
           req,
         })
         if (membership.docs.length === 0) {
-          throw new APIError('User belum menjadi anggota aktif tenant ini.', 400)
+          throw new APIError('Pengguna belum menjadi anggota aktif ruang kerja ini.', 400)
         }
         if (!next.membership) next.membership = String(membership.docs[0].id)
 
@@ -186,7 +189,10 @@ export const ServiceGrants: CollectionConfig = {
           req,
         })
         if (duplicate.docs.length > 0) {
-          throw new APIError('Role untuk layanan ini sudah diberikan pada tenant tersebut.', 400)
+          throw new APIError(
+            'Peran untuk layanan ini sudah diberikan pada ruang kerja tersebut.',
+            400,
+          )
         }
 
         if (operation === 'create' && !next.assignedBy) {
@@ -262,12 +268,7 @@ export const ServiceGrants: CollectionConfig = {
       type: 'select',
       required: true,
       options: SERVICE_MODULES.map((value) => ({
-        label:
-          value === 'web-builder'
-            ? 'Web Builder'
-            : value === 'legal-cases'
-              ? 'Legal Management'
-              : 'E-Commerce',
+        label: SERVICE_MODULE_LABELS[value],
         value,
       })),
     },
@@ -279,7 +280,7 @@ export const ServiceGrants: CollectionConfig = {
         .flatMap((values) => [...values])
         .filter((value, index, all) => all.indexOf(value) === index)
         .map((value) => ({
-          label: value === 'none' ? 'Tanpa akses' : value.replace(/_/g, ' '),
+          label: fieldLabel(value),
           value,
         })),
     },
@@ -289,7 +290,7 @@ export const ServiceGrants: CollectionConfig = {
       required: true,
       defaultValue: 'tenant',
       options: [
-        { label: 'Seluruh tenant', value: 'tenant' },
+        { label: 'Seluruh ruang kerja', value: 'tenant' },
         { label: 'Cabang tertentu', value: 'branch' },
       ],
     },

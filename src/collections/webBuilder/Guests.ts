@@ -1,3 +1,4 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { type Access, type CollectionConfig } from 'payload'
 import type { User } from '@/payload-types'
 import {
@@ -11,7 +12,7 @@ import {
   getUserServiceGrants,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import {
   buildInvitationLinkSlug,
   generateInvitationCode,
@@ -66,7 +67,7 @@ export const Guests: CollectionConfig = {
   },
   defaultSort: 'name',
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'event', 'rsvpStatus', 'pax', 'disabled', 'tenant'],
     description:
@@ -206,12 +207,12 @@ export const Guests: CollectionConfig = {
       async ({ context }) => {
         // Impor massal melakukan invalidasi sekali per batch di endpoint.
         if (context?.fromGuestImport) return
-        await invalidateContent([CACHE_TAGS.invitations])
+        await emitServiceEvent('webbuilder.invitation.changed')
       },
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.invitations])
+        await emitServiceEvent('webbuilder.invitation.changed')
       },
     ],
   },

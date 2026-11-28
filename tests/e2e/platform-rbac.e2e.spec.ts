@@ -273,11 +273,11 @@ test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', as
     .locator('div.space-y-2')
     .filter({ has: superadminPage.getByText('Modul Aktif', { exact: true }) })
     .first()
-  await modulePanel.getByRole('button', { name: 'Legal Cases' }).click()
+  await modulePanel.getByRole('button', { name: 'Legal Management' }).click()
 
   await superadminPage.getByRole('button', { name: 'Simpan' }).click()
   await expect(superadminPage.locator('div[aria-live="polite"]')).toContainText(
-    'Pilih kategori organisasi Legal (Firma Hukum atau LBH/OBH) sebelum mengaktifkan modul Legal Cases.',
+    'Pilih kategori organisasi hukum (Firma Hukum atau LBH/OBH) sebelum mengaktifkan modul Legal Management.',
   )
 
   await superadminPage.locator('#field-legalOrganizationType').selectOption('lawfirm')

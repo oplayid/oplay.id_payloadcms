@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast, useConfig } from '@payloadcms/ui'
 import {
   GUEST_IMPORT_COLUMNS,
@@ -179,11 +179,17 @@ function statusOfRow(row: GuestImportRow, duplicates: Map<number, DuplicateInfo>
   return { label: 'Siap', color: 'var(--theme-success-500)' }
 }
 
+const noopSubscribe = () => () => {}
+
+function readOrigin(): string {
+  return window.location.origin
+}
+
 /**
- * Wizard impor tamu.
+ * Panduan impor tamu.
  *
- * Tiga tahap: sumber data → pratinjau/validasi → hasil. Parsing dilakukan di
- * browser, lalu endpoint server memvalidasi ulang per batch saat menyimpan.
+ * Tiga tahap: sumber data → pratinjau/validasi → hasil. Penguraian dilakukan di
+ * peramban, lalu endpoint peladen memvalidasi ulang per kumpulan saat menyimpan.
  */
 export default function GuestImportView() {
   const { config } = useConfig()
@@ -194,7 +200,10 @@ export default function GuestImportView() {
   const [eventsLoading, setEventsLoading] = useState(true)
   const [eventsError, setEventsError] = useState('')
   const [eventID, setEventID] = useState('')
-  const [tenant, setTenant] = useState<InvitationTenantInfo | null>(null)
+  const [tenantState, setTenantState] = useState<{
+    id: string
+    data: InvitationTenantInfo | null
+  } | null>(null)
 
   const [sourceText, setSourceText] = useState('')
   const [fileName, setFileName] = useState('')
@@ -214,10 +223,16 @@ export default function GuestImportView() {
   const [importError, setImportError] = useState('')
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [origin, setOrigin] = useState('')
+  const origin = useSyncExternalStore(noopSubscribe, readOrigin, () => '')
 
-  useEffect(() => {
-    setOrigin(window.location.origin)
+  const resetImport = useCallback(() => {
+    setParseResult(null)
+    setParseError('')
+    setDuplicates(new Map())
+    setResults([])
+    setImportError('')
+    setImportProgress({ done: 0, total: 0 })
+    setStep('source')
   }, [])
 
   useEffect(() => {
@@ -236,6 +251,7 @@ export default function GuestImportView() {
         const params = new URLSearchParams(window.location.search)
         const requested = params.get('event')
         if (requested && docs.some((doc) => doc.id === requested)) {
+          resetImport()
           setEventID(requested)
         }
       })
@@ -249,54 +265,43 @@ export default function GuestImportView() {
     return () => {
       active = false
     }
-  }, [])
+  }, [resetImport])
 
   const selectedEvent = useMemo(
     () => events.find((event) => event.id === eventID) || null,
     [events, eventID],
   )
 
-  useEffect(() => {
-    if (!selectedEvent) {
-      setTenant(null)
-      return
-    }
-
-    const tenantID =
+  const selectedTenantID = useMemo(() => {
+    if (!selectedEvent) return null
+    const raw =
       typeof selectedEvent.tenant === 'object' && selectedEvent.tenant
         ? selectedEvent.tenant.id
         : selectedEvent.tenant
+    return typeof raw === 'string' && raw ? raw : null
+  }, [selectedEvent])
+  const tenant =
+    selectedTenantID && tenantState?.id === selectedTenantID ? tenantState.data : null
 
-    if (!tenantID || typeof tenantID !== 'string') {
-      setTenant(null)
-      return
-    }
+  useEffect(() => {
+    if (!selectedTenantID) return
 
     let active = true
-    fetch(`/api/tenants/${tenantID}?depth=0`, { credentials: 'include' })
+    fetch(`/api/tenants/${selectedTenantID}?depth=0`, { credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (active) setTenant((data as InvitationTenantInfo) || null)
+        if (active) {
+          setTenantState({ id: selectedTenantID, data: (data as InvitationTenantInfo) || null })
+        }
       })
       .catch(() => {
-        if (active) setTenant(null)
+        if (active) setTenantState({ id: selectedTenantID, data: null })
       })
 
     return () => {
       active = false
     }
-  }, [selectedEvent])
-
-  // Ganti acara = mulai dari bersih, agar data acara lama tidak ikut terimpor.
-  useEffect(() => {
-    setParseResult(null)
-    setParseError('')
-    setDuplicates(new Map())
-    setResults([])
-    setImportError('')
-    setImportProgress({ done: 0, total: 0 })
-    setStep('source')
-  }, [eventID])
+  }, [selectedTenantID])
 
   const stats = useMemo(() => {
     const rows = parseResult?.rows || []
@@ -465,13 +470,7 @@ export default function GuestImportView() {
     setSourceText('')
     setFileName('')
     setPasteText('')
-    setParseResult(null)
-    setParseError('')
-    setDuplicates(new Map())
-    setResults([])
-    setImportError('')
-    setImportProgress({ done: 0, total: 0 })
-    setStep('source')
+    resetImport()
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -523,7 +522,10 @@ export default function GuestImportView() {
             <select
               id="guest-import-event"
               value={eventID}
-              onChange={(event) => setEventID(event.target.value)}
+              onChange={(event) => {
+                    resetImport()
+                    setEventID(event.target.value)
+                  }}
               disabled={eventsLoading}
               style={{ ...inputStyle, maxWidth: 420 }}
             >
@@ -769,11 +771,7 @@ export default function GuestImportView() {
               <button
                 type="button"
                 style={secondaryButton}
-                onClick={() => {
-                  setStep('source')
-                  setParseResult(null)
-                  setDuplicates(new Map())
-                }}
+                onClick={resetImport}
               >
                 Kembali
               </button>

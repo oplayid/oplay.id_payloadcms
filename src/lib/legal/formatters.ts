@@ -1,6 +1,9 @@
+import { normalizeAppLocale } from '@/i18n/locales'
+import { getMessages } from '@/i18n/messages'
+
 import { fieldLabel } from './dashboard'
 
-const EMPTY = '—'
+const EMPTY = getMessages('id').common.empty
 
 type DateInput = string | number | Date | null | undefined
 
@@ -62,70 +65,25 @@ export function formatDateTimeID(value?: DateInput): string {
   }).format(date)
 }
 
-const statusLabels: Record<string, string> = {
-  // Matters
-  conflict_check: 'Pemeriksaan Konflik',
-  open: 'Berjalan',
-  on_hold: 'Ditunda',
-  closed_won: 'Selesai — Menang',
-  closed_lost: 'Selesai — Kalah',
-  archived: 'Diarsipkan',
-  // Invoices
-  draft: 'Draf',
-  sent: 'Terkirim',
-  partially_paid: 'Dibayar Sebagian',
-  paid: 'Lunas',
-  overdue: 'Jatuh Tempo',
-  void: 'Dibatalkan',
-  // Activities / expenses
-  submitted: 'Diajukan',
-  approved: 'Disetujui',
-  rejected: 'Ditolak',
-  unbilled: 'Belum Ditagih',
-  invoiced: 'Sudah Ditagih',
-  reimbursed: 'Sudah Diganti',
-  // Tasks
-  todo: 'Belum Dimulai',
-  in_progress: 'Sedang Berjalan',
-  review: 'Menunggu Tinjauan',
-  done: 'Selesai',
-  // Dockets
-  hearing: 'Sidang',
-  statutory_deadline: 'Tenggat Hukum',
-  internal_deadline: 'Tenggat Internal',
-  meeting: 'Rapat',
-}
+type LocaleLike = string | null | undefined
 
-export function statusLabel(value?: string | null): string {
+export function statusLabel(value?: string | null, locale?: LocaleLike): string {
   if (value === null || value === undefined || String(value).trim() === '') return EMPTY
   const key = String(value)
-  return statusLabels[key] ?? fieldLabel(key)
+  const labels = getMessages(normalizeAppLocale(locale)).legal.status as Record<string, string>
+  return labels[key] ?? fieldLabel(key)
 }
 
-const matterTypeLabels: Record<string, string> = {
-  litigation: 'Litigasi',
-  non_litigation: 'Non-litigasi',
-  pro_bono: 'Pro Bono',
-}
-
-export function matterTypeLabel(value?: string | null): string {
+export function matterTypeLabel(value?: string | null, locale?: LocaleLike): string {
   if (value === null || value === undefined || String(value).trim() === '') return EMPTY
   const key = String(value)
-  return matterTypeLabels[key] ?? fieldLabel(key)
+  const labels = getMessages(normalizeAppLocale(locale)).legal.matterType as Record<string, string>
+  return labels[key] ?? fieldLabel(key)
 }
 
-const practiceAreaLabels: Record<string, string> = {
-  perdata: 'Perdata',
-  pidana: 'Pidana',
-  tun: 'TUN',
-  korporasi: 'Korporasi',
-  haki: 'HAKI',
-  ketenagakerjaan: 'Ketenagakerjaan',
-  keluarga: 'Keluarga',
-}
-
-export function practiceAreaLabel(value?: string | null): string {
+export function practiceAreaLabel(value?: string | null, locale?: LocaleLike): string {
   if (value === null || value === undefined || String(value).trim() === '') return EMPTY
   const key = String(value)
-  return practiceAreaLabels[key] ?? fieldLabel(key)
+  const labels = getMessages(normalizeAppLocale(locale)).legal.practiceArea as Record<string, string>
+  return labels[key] ?? fieldLabel(key)
 }

@@ -11,8 +11,10 @@ import {
   isRequestLegalIntern,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPerubahanLegal, catatPenghapusanLegal } from '@/hooks/legal/auditLegal'
+import { legalMatterFilterOptions, legalUserFilterOptions } from '@/lib/legal/relationshipFilters'
+import { emitServiceEvent } from '@/platform/events'
 
-// The generated types do not know about Phase 1/2 collection slugs yet.
 const mattersRelation = 'matters' as never
 
 const canWriteDocket: Access = ({ req }): AccessResult => {
@@ -73,23 +75,27 @@ export const Dockets: CollectionConfig = {
   hooks: {
     afterChange: [
       async () => {
+        await emitServiceEvent('legal.docket.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Tidak ada runtime Next dalam proses ini.
         }
       },
+      catatPerubahanLegal('legal.docket.changed'),
     ],
     afterDelete: [
       async () => {
+        await emitServiceEvent('legal.docket.changed')
         try {
           const { revalidatePath } = await import('next/cache')
           revalidatePath('/')
         } catch {
-          // ignore
+          // Tidak ada runtime Next dalam proses ini.
         }
       },
+      catatPenghapusanLegal('legal.docket.changed'),
     ],
   },
   fields: [
@@ -98,6 +104,7 @@ export const Dockets: CollectionConfig = {
       type: 'relationship',
       relationTo: mattersRelation,
       required: true,
+      filterOptions: legalMatterFilterOptions,
     },
     {
       name: 'title',
@@ -128,6 +135,7 @@ export const Dockets: CollectionConfig = {
       type: 'relationship',
       relationTo: 'users',
       hasMany: true,
+      filterOptions: legalUserFilterOptions,
     },
     {
       name: 'reminderSent',
@@ -136,6 +144,7 @@ export const Dockets: CollectionConfig = {
       admin: {
         readOnly: true,
       },
+      access: { create: () => false, update: () => false },
     },
     {
       name: 'notes',

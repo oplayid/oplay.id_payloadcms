@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import type { InvitationBlockContext } from '@/lib/webbuilder/invitationContext'
 import { guestDisplayName } from '@/lib/webbuilder/invitationContext'
 import { formatEventDateRange } from '@/lib/webbuilder/formatDate'
@@ -120,18 +120,6 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
   const { guest, event, locale } = context
   const stage = useInvitationStage()
   const countdown = useCountdown(event.dateStart)
-  const [entered, setEntered] = useState(false)
-
-  // Animasi masuk halus setelah mount; hormati preferensi reduced motion.
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setEntered(true)
-      return
-    }
-    const timer = window.setTimeout(() => setEntered(true), 40)
-    return () => window.clearTimeout(timer)
-  }, [])
-
   const image = imageURL(data.backgroundImage) || imageURL(event.cover)
   const variant = data.variant || 'cover-photo'
   const usePhoto = variant === 'cover-photo' && Boolean(image)
@@ -160,9 +148,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
   }
 
   const enterStyle = (delay: number): React.CSSProperties => ({
-    opacity: entered ? 1 : 0,
-    transform: entered ? 'translateY(0)' : 'translateY(14px)',
-    transition: `opacity 900ms cubic-bezier(0.16,1,0.3,1) ${delay}ms, transform 900ms cubic-bezier(0.16,1,0.3,1) ${delay}ms`,
+    animationDelay: `${delay}ms`,
   })
 
   const photo = variant === 'cover-photo'
@@ -251,14 +237,14 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {data.eyebrow ? (
             <p
               style={enterStyle(0)}
-              className={`text-[10px] md:text-[11px] font-medium uppercase tracking-[0.55em] ${tone.muted}`}
+              className={`invitation-enter text-[10px] md:text-[11px] font-medium uppercase tracking-[0.55em] ${tone.muted}`}
             >
               {data.eyebrow}
             </p>
           ) : null}
 
           {/* Monogram: memperkuat identitas acara tanpa mengubah data tamu. */}
-          <div style={enterStyle(60)} className="mt-7 flex items-center justify-center gap-4 [@media(max-height:660px)]:mt-4">
+          <div style={enterStyle(60)} className="invitation-enter mt-7 flex items-center justify-center gap-4 [@media(max-height:660px)]:mt-4">
             <span className={`h-px w-10 ${usePhoto ? 'bg-white/40' : 'bg-(--theme-border)'}`} />
             <span
               className={`flex h-14 w-14 items-center justify-center border text-sm font-semibold tracking-[0.18em] [@media(max-height:660px)]:h-11 [@media(max-height:660px)]:w-11 ${
@@ -280,7 +266,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {data.showEventTitle !== false && eventTitle ? (
             <h1
               style={{ ...invitationDisplay('cover'), ...enterStyle(140) }}
-              className={`mt-7 font-semibold tracking-tight [@media(max-height:660px)]:mt-4 ${tone.title}`}
+              className={`invitation-enter mt-7 font-semibold tracking-tight [@media(max-height:660px)]:mt-4 ${tone.title}`}
             >
               {eventTitle}
             </h1>
@@ -289,7 +275,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {data.showDate !== false && dateLabel ? (
             <div
               style={enterStyle(220)}
-              className={`mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm md:text-base [@media(max-height:660px)]:mt-3 ${tone.muted}`}
+              className={`invitation-enter mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm md:text-base [@media(max-height:660px)]:mt-3 ${tone.muted}`}
             >
               {parts ? (
                 <span className="inline-flex items-baseline gap-1.5">
@@ -310,7 +296,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {guestName ? (
             <div
               style={{ ...enterStyle(300), borderRadius: 'var(--theme-radius-box)' }}
-              className={`mx-auto mt-10 w-full max-w-md border px-6 py-6 [@media(max-height:660px)]:mt-5 [@media(max-height:660px)]:py-4 ${tone.panel}`}
+              className={`invitation-enter mx-auto mt-10 w-full max-w-md border px-6 py-6 [@media(max-height:660px)]:mt-5 [@media(max-height:660px)]:py-4 ${tone.panel}`}
             >
               <p className={`text-[10px] uppercase tracking-[0.4em] ${tone.muted}`}>
                 {data.guestLabel || 'Kepada Yth.'}
@@ -332,7 +318,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {data.showPersonalNote !== false && guest.personalNote ? (
             <div
               style={{ ...enterStyle(360), borderRadius: 'var(--theme-radius-box)' }}
-              className={`mx-auto mt-3 w-full max-w-md border px-5 py-4 text-left [@media(max-height:660px)]:mt-2 [@media(max-height:660px)]:py-3 ${tone.panel}`}
+              className={`invitation-enter mx-auto mt-3 w-full max-w-md border px-5 py-4 text-left [@media(max-height:660px)]:mt-2 [@media(max-height:660px)]:py-3 ${tone.panel}`}
             >
               <p className={`text-[10px] uppercase tracking-[0.35em] ${tone.muted}`}>
                 {data.personalNoteLabel || 'Pesan untuk Anda'}
@@ -342,7 +328,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           ) : null}
 
           {data.showCountdown && countdown ? (
-            <div style={enterStyle(420)} className="mx-auto mt-8 w-full max-w-md [@media(max-height:660px)]:mt-5">
+            <div style={enterStyle(420)} className="invitation-enter mx-auto mt-8 w-full max-w-md [@media(max-height:660px)]:mt-5">
               <p className={`mb-3 text-[10px] uppercase tracking-[0.4em] ${tone.muted}`}>
                 {data.countdownLabel || 'Menuju hari bahagia'}
               </p>
@@ -371,7 +357,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
           {data.note ? (
             <p
               style={enterStyle(560)}
-              className={`mx-auto mt-6 max-w-sm text-xs leading-relaxed ${tone.muted}`}
+              className={`invitation-enter mx-auto mt-6 max-w-sm text-xs leading-relaxed ${tone.muted}`}
             >
               {data.note}
             </p>
@@ -383,7 +369,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
       {!onDetailStage ? (
         <div
           style={enterStyle(620)}
-          className="relative z-10 w-full shrink-0 px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-2 text-center"
+          className="invitation-enter relative z-10 w-full shrink-0 px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-2 text-center"
         >
           <div
             className="pointer-events-none absolute inset-x-0 bottom-0 -top-24"

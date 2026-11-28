@@ -1,6 +1,9 @@
+import type { MessageKey } from '@/i18n/messages'
+
 export type ComponentDefinitionMeta = {
   type: string
-  category: string
+  /** Kunci katalog pesan, bukan teks tampilan. */
+  category: MessageKey
   variants: string[]
 }
 
@@ -16,7 +19,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   // --- KELOMPOK KOMPONEN UTAMA & LAMA ---
   {
     type: 'Navbar',
-    category: 'Navigation',
+    category: 'webbuilder.blockCategories.navigation',
     variants: [
       'navbar-standard',
       'navbar-cyber-terminal',
@@ -29,7 +32,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'HeroBanner',
-    category: 'Header & Hero',
+    category: 'webbuilder.blockCategories.headerHero',
     variants: [
       'hero-standard',
       'hero-cyber-terminal',
@@ -43,32 +46,32 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'LegalStats',
-    category: 'Analytics & Numbers',
+    category: 'webbuilder.blockCategories.analyticsNumbers',
     variants: ['default'],
   },
   {
     type: 'LegalImpactStats',
-    category: 'Analytics & Numbers',
+    category: 'webbuilder.blockCategories.analyticsNumbers',
     variants: ['default'],
   },
   {
     type: 'BranchNetwork',
-    category: 'Company',
+    category: 'webbuilder.blockCategories.company',
     variants: ['default'],
   },
   {
     type: 'CatalogGrid',
-    category: 'E-Commerce',
+    category: 'webbuilder.blockCategories.ecommerce',
     variants: ['default'],
   },
   {
     type: 'AIChatWidget',
-    category: 'AI & Interactive',
+    category: 'webbuilder.blockCategories.aiInteractive',
     variants: ['default'],
   },
   {
     type: 'Footer',
-    category: 'Navigation',
+    category: 'webbuilder.blockCategories.navigation',
     variants: [
       'footer-standard',
       'footer-terminal',
@@ -79,64 +82,64 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'ContentSection',
-    category: 'Content',
+    category: 'webbuilder.blockCategories.content',
     variants: ['default'],
   },
   {
     type: 'BentoGrid',
-    category: 'Layout & Grid',
+    category: 'webbuilder.blockCategories.layoutGrid',
     variants: ['default'],
   },
   {
     type: 'EnterpriseCallout',
-    category: 'Marketing & Conversion',
+    category: 'webbuilder.blockCategories.marketingConversion',
     variants: ['default'],
   },
   {
     type: 'FeatureSteps',
-    category: 'Workflow & Steps',
+    category: 'webbuilder.blockCategories.workflowSteps',
     variants: ['default'],
   },
   {
     type: 'FAQHub',
-    category: 'FAQ & Glossary',
+    category: 'webbuilder.blockCategories.faqGlossary',
     variants: ['default', 'list', 'bento'],
   },
   {
     type: 'TrustCompliance',
-    category: 'Security & Trust',
+    category: 'webbuilder.blockCategories.securityTrust',
     variants: ['default'],
   },
   {
     type: 'PricingTiers',
-    category: 'Comparison & Pricing',
+    category: 'webbuilder.blockCategories.comparisonPricing',
     variants: ['default'],
   },
   {
     type: 'CompanyHub',
-    category: 'Company',
+    category: 'webbuilder.blockCategories.company',
     variants: ['default'],
   },
   {
     type: 'ProfileHub',
-    category: 'Company',
+    category: 'webbuilder.blockCategories.company',
     variants: ['default'],
   },
   {
     type: 'MediaCardGrid',
-    category: 'Media & Visuals',
+    category: 'webbuilder.blockCategories.mediaVisuals',
     variants: ['default'],
   },
 
   // --- KELOMPOK 15 KOMPONEN PRESET BARU ---
   {
     type: 'MetricsTicker',
-    category: 'Analytics & Numbers',
+    category: 'webbuilder.blockCategories.analyticsNumbers',
     variants: ['ticker-minimal', 'ticker-card', 'ticker-glow', 'ticker-vertical', 'ticker-compact'],
   },
   {
     type: 'FeatureMatrix',
-    category: 'Comparison & Pricing',
+    category: 'webbuilder.blockCategories.comparisonPricing',
     variants: [
       'matrix-standard',
       'matrix-highlight-middle',
@@ -147,7 +150,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'TestimonialCarousel',
-    category: 'Social Proof',
+    category: 'webbuilder.blockCategories.socialProof',
     variants: [
       'testimonial-grid',
       'testimonial-featured-single',
@@ -159,7 +162,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'ProcessRoadmap',
-    category: 'Workflow & Steps',
+    category: 'webbuilder.blockCategories.workflowSteps',
     variants: [
       'roadmap-horizontal-cards',
       'roadmap-vertical-timeline',
@@ -170,7 +173,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'LogoCloud',
-    category: 'Branding & Partners',
+    category: 'webbuilder.blockCategories.brandingPartners',
     variants: [
       'logo-grid-monochrome',
       'logo-bordered-boxes',
@@ -181,7 +184,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'InteractiveTabs',
-    category: 'Navigation & Content',
+    category: 'webbuilder.blockCategories.navigationContent',
     variants: [
       'tabs-pill-top',
       'tabs-sidebar-layout',
@@ -192,7 +195,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'IntegrationGrid',
-    category: 'Ecosystem & Apps',
+    category: 'webbuilder.blockCategories.ecosystemApps',
     variants: [
       'integration-grid-standard',
       'integration-horizontal-list',
@@ -203,7 +206,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'ResourceLibrary',
-    category: 'Documents & Files',
+    category: 'webbuilder.blockCategories.documentsFiles',
     variants: [
       'resource-card-grid',
       'resource-table-list',
@@ -214,7 +217,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'TeamDirectory',
-    category: 'People & Organization',
+    category: 'webbuilder.blockCategories.peopleOrganization',
     variants: [
       'team-portrait-grid',
       'team-horizontal-card',
@@ -225,7 +228,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'NewsletterCta',
-    category: 'Marketing & Conversion',
+    category: 'webbuilder.blockCategories.marketingConversion',
     variants: [
       'newsletter-centered-box',
       'newsletter-split-banner',
@@ -236,7 +239,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'NotificationBanner',
-    category: 'Alerts & Announcements',
+    category: 'webbuilder.blockCategories.alertsAnnouncements',
     variants: [
       'banner-top-alert',
       'banner-floating-pill',
@@ -247,7 +250,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'ComparisonSplit',
-    category: 'Comparison & Analysis',
+    category: 'webbuilder.blockCategories.comparisonAnalysis',
     variants: [
       'comparison-two-columns',
       'comparison-vs-badge',
@@ -258,7 +261,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'LiveStatus',
-    category: 'System Monitoring',
+    category: 'webbuilder.blockCategories.systemMonitoring',
     variants: [
       'status-list-standard',
       'status-card-grid',
@@ -269,7 +272,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'GalleryLightbox',
-    category: 'Media & Visuals',
+    category: 'webbuilder.blockCategories.mediaVisuals',
     variants: [
       'gallery-grid-standard',
       'gallery-masonry-style',
@@ -280,7 +283,7 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   },
   {
     type: 'AccordionDirectory',
-    category: 'FAQ & Glossary',
+    category: 'webbuilder.blockCategories.faqGlossary',
     variants: [
       'accordion-vertical-list',
       'accordion-boxed-cards',
@@ -293,103 +296,103 @@ export const COMPONENT_REGISTRY_META: ComponentDefinitionMeta[] = [
   // --- KELOMPOK BIO KOMPONEN PRESET BARU ---
   {
     type: 'BioProfile',
-    category: 'Personal & Branding',
+    category: 'webbuilder.blockCategories.personalBranding',
     variants: ['bio-card-minimal', 'cv-modern-resume'],
   },
   {
     type: 'DocumentFlip',
-    category: 'Content & Portfolio',
+    category: 'webbuilder.blockCategories.contentPortfolio',
     variants: ['dossier-folder'],
   },
   {
     type: 'ProfessionalCV',
-    category: 'Legal & Portfolio',
+    category: 'webbuilder.blockCategories.legalPortfolio',
     variants: ['default'],
   },
   {
     type: 'AnimatedPhotoBanner',
-    category: 'Visual & Gallery',
+    category: 'webbuilder.blockCategories.visualGallery',
     variants: ['apple-coverflow', 'apple-stack', 'apple-smooth-scroll'],
   },
   {
     type: 'TeamMembersBanner',
-    category: 'People & Organization',
+    category: 'webbuilder.blockCategories.peopleOrganization',
     variants: ['apple-coverflow', 'apple-stack', 'apple-smooth-scroll'],
   },
   {
     type: 'AppleInteractiveShowcase',
-    category: 'Visual & Gallery',
+    category: 'webbuilder.blockCategories.visualGallery',
     variants: ['hardware-video', 'bento-spotlight', 'sticky-stack', 'text-reveal'],
   },
   {
     type: 'AppleVideoScrub',
-    category: 'Visual & Gallery',
+    category: 'webbuilder.blockCategories.visualGallery',
     variants: ['default'],
   },
 
   // --- KONTEN / ARTIKEL ---
   {
     type: 'ArticleList',
-    category: 'Content',
+    category: 'webbuilder.blockCategories.content',
     variants: ['article-grid', 'article-list', 'article-featured', 'article-compact'],
   },
   {
     type: 'MemberList',
-    category: 'People & Organization',
+    category: 'webbuilder.blockCategories.peopleOrganization',
     variants: ['member-grid', 'member-list', 'member-compact'],
   },
 
   // --- UNDANGAN ---
   {
     type: 'InvitationCover',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['cover-photo', 'cover-classic', 'cover-minimal'],
   },
   {
     type: 'EventHero',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['hero-arch', 'hero-photo', 'hero-minimal'],
   },
   {
     type: 'EventDetails',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['details-cards', 'details-list', 'details-minimal'],
   },
   {
     type: 'Countdown',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['countdown-cards', 'countdown-inline'],
   },
   {
     type: 'EventCountdown',
-    category: 'Umum',
+    category: 'webbuilder.blockCategories.general',
     variants: ['countdown-cards', 'countdown-inline', 'countdown-minimal'],
   },
   {
     type: 'LocationMap',
-    category: 'Umum',
+    category: 'webbuilder.blockCategories.general',
     variants: ['map-card', 'map-coordinate', 'map-minimal'],
   },
   {
     type: 'InvitationGallery',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['gallery-grid', 'gallery-masonry', 'gallery-carousel'],
   },
   {
     type: 'RsvpForm',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['rsvp-card', 'rsvp-plain'],
   },
   {
     type: 'GiftInfo',
-    category: 'Undangan',
+    category: 'webbuilder.blockCategories.invitation',
     variants: ['gift-cards', 'gift-list'],
   },
 
   // --- KEBEBASAN PENUH (KHUSUS SUPERADMIN) ---
   {
     type: 'AdvancedHTML',
-    category: 'Advanced',
+    category: 'webbuilder.blockCategories.advanced',
     variants: ['default'],
   },
 ]

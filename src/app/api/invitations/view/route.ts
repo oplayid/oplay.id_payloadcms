@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { normalizeInvitationKey } from '@/lib/webbuilder/invitationLink'
 import { loadInvitation } from '@/lib/webbuilder/invitations'
 import { clientIPFromHeaders, consumeRateLimit } from '@/lib/webbuilder/rateLimit'
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false }, { status: 500 })
   }
 
-  await invalidateContent([CACHE_TAGS.invitations])
+  await emitServiceEvent('webbuilder.invitation.changed')
 
   return NextResponse.json({ ok: true })
 }

@@ -6,6 +6,11 @@ import {
   isRequestManagingPartner,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import {
+  legalMatterFilterOptions,
+  legalUserFilterOptions,
+} from '@/lib/legal/relationshipFilters'
 import type {
   CollectionBeforeChangeHook,
   CollectionConfig,
@@ -70,6 +75,8 @@ export const Tasks: CollectionConfig = {
   indexes: [{ fields: ['matter', 'status'] }, { fields: ['assignedTo', 'status'] }],
   hooks: {
     beforeChange: [setAssignedBy],
+    afterChange: [catatPerubahanLegal('legal.task.changed')],
+    afterDelete: [catatPenghapusanLegal('legal.task.changed')],
   },
   access: {
     admin: internalOnly,
@@ -84,6 +91,7 @@ export const Tasks: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('matters'),
       required: true,
+      filterOptions: legalMatterFilterOptions,
     },
     { name: 'title', type: 'text', required: true },
     { name: 'description', type: 'textarea' },
@@ -92,11 +100,13 @@ export const Tasks: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('users'),
       required: true,
+      filterOptions: legalUserFilterOptions,
     },
     {
       name: 'assignedBy',
       type: 'relationship',
       relationTo: slug('users'),
+      filterOptions: legalUserFilterOptions,
     },
     { name: 'dueDate', type: 'date', required: true },
     {

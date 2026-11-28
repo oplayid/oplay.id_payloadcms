@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import { translate } from '@/i18n/messages'
+
 export type LegalImpactStats = {
   matters: number
   dockets: number
@@ -82,15 +84,21 @@ export default function LegalImpactStatsBlockView({ data, siteContext, stats: se
       <div className="grid gap-6 sm:grid-cols-3">
         <div className="rounded-lg border p-6 text-center">
           <div className="text-4xl font-bold">{stats.matters.toLocaleString('id-ID')}</div>
-          <div className="text-sm text-muted-foreground mt-2">Perkara tercatat</div>
+          <div className="text-sm text-muted-foreground mt-2">
+            {translate(siteContext?.locale, 'webbuilder.legalImpact.matters')}
+          </div>
         </div>
         <div className="rounded-lg border p-6 text-center">
           <div className="text-4xl font-bold">{stats.dockets.toLocaleString('id-ID')}</div>
-          <div className="text-sm text-muted-foreground mt-2">Agenda / jadwal</div>
+          <div className="text-sm text-muted-foreground mt-2">
+            {translate(siteContext?.locale, 'webbuilder.legalImpact.dockets')}
+          </div>
         </div>
         <div className="rounded-lg border p-6 text-center">
           <div className="text-4xl font-bold">{stats.branches.toLocaleString('id-ID')}</div>
-          <div className="text-sm text-muted-foreground mt-2">Cabang aktif</div>
+          <div className="text-sm text-muted-foreground mt-2">
+            {translate(siteContext?.locale, 'webbuilder.legalImpact.branches')}
+          </div>
         </div>
       </div>
     </section>

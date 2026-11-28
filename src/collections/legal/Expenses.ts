@@ -10,6 +10,12 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import {
+  legalMatterFilterOptions,
+  legalScopedFilterOptions,
+  legalUserFilterOptions,
+} from '@/lib/legal/relationshipFilters'
 import type {
   Access,
   CollectionConfig,
@@ -73,9 +79,22 @@ const readExpenses: Access = ({ req }) => {
   return { or: [ownExpenses, leadMatter, teamMatter] }
 }
 
-/** Finance may approve / reject, but must not rewrite the underlying expense. */
+/** Keuangan dapat menyetujui, tetapi tidak menulis ulang isi pengeluaran. */
 const editableByNonFinance: FieldAccess = ({ req }) =>
   isPartner(req) || isSeniorRole(req) || !isFinanceRole(req)
+
+/** Pengesahan hanya untuk keuangan dan pimpinan. */
+const statusPersetujuanAccess: FieldAccess = ({ req, siblingData }) => {
+  if (!req.user) return false
+  const nilai = siblingData?.approvalStatus
+  if (nilai === 'approved' || nilai === 'rejected') {
+    return isPartner(req) || isFinanceRole(req)
+  }
+  return isPartner(req) || isSeniorRole(req) || !isFinanceRole(req)
+}
+
+/** Status tagihan hanya ditulis oleh pemicu sistem. */
+const onlySystem: FieldAccess = () => false
 
 export const Expenses: CollectionConfig = {
   slug: 'expenses',
@@ -87,6 +106,10 @@ export const Expenses: CollectionConfig = {
     { fields: ['matter', 'approvalStatus', 'billingStatus'] },
     { fields: ['incurredBy', 'date'] },
   ],
+  hooks: {
+    afterChange: [catatPerubahanLegal('legal.expense.changed')],
+    afterDelete: [catatPenghapusanLegal('legal.expense.changed')],
+  },
   access: {
     admin: ({ req }) => isInternalRole(req) && !isClientRole(req),
     create: ({ req }) => isInternalRole(req) && !isClientRole(req) && !isFinanceRole(req),
@@ -100,6 +123,7 @@ export const Expenses: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('matters'),
       required: true,
+      filterOptions: legalMatterFilterOptions,
       access: { update: editableByNonFinance },
     },
     {
@@ -107,6 +131,7 @@ export const Expenses: CollectionConfig = {
       type: 'relationship',
       relationTo: slug('users'),
       required: true,
+      filterOptions: legalUserFilterOptions,
       access: { update: editableByNonFinance },
     },
     {
@@ -145,6 +170,7 @@ export const Expenses: CollectionConfig = {
       name: 'receipt',
       type: 'relationship',
       relationTo: slug('legal-documents'),
+      filterOptions: legalScopedFilterOptions,
       access: { update: editableByNonFinance },
     },
     {
@@ -158,6 +184,7 @@ export const Expenses: CollectionConfig = {
       type: 'select',
       options: ['submitted', 'approved', 'rejected'],
       defaultValue: 'submitted',
+      access: { create: statusPersetujuanAccess, update: statusPersetujuanAccess },
     },
     {
       name: 'billingStatus',
@@ -165,6 +192,7 @@ export const Expenses: CollectionConfig = {
       options: ['unbilled', 'invoiced', 'reimbursed'],
       defaultValue: 'unbilled',
       admin: { readOnly: true },
+      access: { create: () => false, update: onlySystem },
     },
     branchField,
   ],

@@ -39,7 +39,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { getTenantRole } from '@/access/legal/roles'
 import { logoutAction } from '@/app/(auth)/login/actions'
@@ -94,6 +94,20 @@ const ICONS: Record<string, LucideIcon> = {
 
 const SIDEBAR_STORAGE_KEY = 'oplay-sidebar'
 
+const noopSubscribe = () => () => {}
+
+function readStoredCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'collapsed'
+  } catch {
+    return false
+  }
+}
+
+function readShortcutLabel(): string {
+  return /mac|iphone|ipad/i.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'
+}
+
 export type ShellUser = {
   email?: string
   id: string | number
@@ -135,29 +149,20 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
-  const [shortcutLabel, setShortcutLabel] = useState('⌘K')
+  const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null)
+  const storedCollapsed = useSyncExternalStore(noopSubscribe, readStoredCollapsed, () => false)
+  const collapsed = collapsedOverride ?? storedCollapsed
+  const shortcutLabel = useSyncExternalStore(noopSubscribe, readShortcutLabel, () => '⌘K')
   const [lastPath, setLastPath] = useState(pathname)
 
-  useEffect(() => {
-    setShortcutLabel(/mac|iphone|ipad/i.test(navigator.platform || '') ? '⌘K' : 'Ctrl K')
+  function toggleCollapsed() {
+    const next = !collapsed
+    setCollapsedOverride(next)
     try {
-      setCollapsed(localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'collapsed')
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'collapsed' : 'expanded')
     } catch {
       // abaikan bila storage tidak tersedia
     }
-  }, [])
-
-  function toggleCollapsed() {
-    setCollapsed((current) => {
-      const next = !current
-      try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'collapsed' : 'expanded')
-      } catch {
-        // abaikan bila storage tidak tersedia
-      }
-      return next
-    })
   }
 
   // Close transient UI when navigation happens (derived state, no effect).

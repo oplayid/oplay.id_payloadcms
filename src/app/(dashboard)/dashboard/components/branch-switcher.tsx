@@ -2,7 +2,7 @@
 
 import { GitBranch } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import type { BranchOption } from '@/lib/branchSwitcher'
 import { cn } from '@/lib/legal/utils'
@@ -20,24 +20,20 @@ export function BranchSwitcher({
   className?: string
 }) {
   const router = useRouter()
-  const initial = options.find((option) => option.current)?.id ?? options[0]?.id ?? ''
-  const [selected, setSelected] = useState(initial)
-
-  useEffect(() => {
-    setSelected(options.find((option) => option.current)?.id ?? options[0]?.id ?? '')
-  }, [options])
+  const [override, setOverride] = useState<string | null>(null)
+  const currentID = override ?? options.find((option) => option.current)?.id ?? options[0]?.id ?? ''
 
   if (options.length === 0) return null
 
   function change(id: string) {
-    setSelected(id)
+    setOverride(id)
     document.cookie = id
       ? `${COOKIE_NAME}=${encodeURIComponent(id)}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax`
       : `${COOKIE_NAME}=; path=/; max-age=0; samesite=lax`
     router.refresh()
   }
 
-  const current = options.find((option) => option.id === selected) ?? options[0]
+  const current = options.find((option) => option.id === currentID) ?? options[0]
 
   if (collapsed) {
     return (

@@ -1,13 +1,18 @@
 import React from "react";
 import Container from "@/components/ui/Container"; // (1) Mengimpor komponen Container terpusat
+import type { BlockSiteContext } from "@/components/webBuilder/CanvasRenderer";
+import { translate } from "@/i18n/messages";
 
 export default function AIChatBlock({
   data,
   themeLayout,
+  siteContext,
 }: {
   data: any;
   themeLayout?: string;
+  siteContext?: BlockSiteContext;
 }) {
+  const locale = siteContext?.locale;
   return (
     <section className="w-full py-16">
       {/* (2) Membungkus card menggunakan Container yang membaca konfigurasi layout dari JSON tema */}
@@ -63,7 +68,7 @@ export default function AIChatBlock({
                 disabled
                 placeholder={
                   data.placeholder ||
-                  "Masukkan kueri hukum atau analisis dokumen..."
+                  translate(locale, 'webbuilder.aiChat.placeholder')
                 }
                 style={{ borderRadius: "var(--theme-radius-btn)" }}
                 className="font-sub w-full bg-(--theme-bg)/60 border border-(--theme-border) pl-8 pr-4 py-3.5 text-sm text-(--theme-muted)/80 cursor-not-allowed focus:outline-none backdrop-blur-sm"
@@ -76,15 +81,15 @@ export default function AIChatBlock({
               style={{ borderRadius: "var(--theme-radius-btn)" }}
               className="font-sub bg-white/5 text-(--theme-muted) px-6 py-3.5 text-xs uppercase tracking-widest font-semibold cursor-not-allowed border border-(--theme-border) backdrop-blur-sm transition-all flex items-center gap-2 shrink-0"
             >
-              <span>Proses</span>
+              <span>{translate(locale, 'webbuilder.aiChat.process')}</span>
               <span className="font-mono text-[10px] opacity-60">⌘</span>
             </button>
           </div>
 
           {/* Footer Indikator Enkripsi / Legal Compliance */}
           <div className="mt-4 flex items-center justify-between font-mono text-[10px] text-(--theme-muted)/50 tracking-wider">
-            <span>STATUS: ENCRYPTED & SECURE</span>
-            <span>CONFIDENTIAL LEGAL ENGINE</span>
+            <span>{translate(locale, 'webbuilder.aiChat.status')}</span>
+            <span>{translate(locale, 'webbuilder.aiChat.engineLabel')}</span>
           </div>
         </div>
       </Container>

@@ -40,6 +40,8 @@ export async function ensurePlatformTenant(payload: Payload): Promise<Tenant | n
       data: {
         type: 'platform',
         isRootPlatform: true,
+        // Perusahaan penyelenggara platform ikut menjadi tenant pertama.
+        workspaceCategory: 'platform',
         status: 'active',
         defaultLayoutMode: 'canvas',
         customDomains: [],
@@ -57,6 +59,8 @@ export async function ensurePlatformTenant(payload: Payload): Promise<Tenant | n
       slug,
       type: 'platform',
       isRootPlatform: true,
+      // Dogfooding: identitas/branding perusahaan dikelola sebagai tenant pertama.
+      workspaceCategory: 'platform',
       status: 'active',
       defaultLayoutMode: 'canvas',
       customDomains: [],

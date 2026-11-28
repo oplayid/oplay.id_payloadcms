@@ -2,7 +2,7 @@
 
 import { Languages } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState, useTransition } from 'react'
+import { useSyncExternalStore, useTransition } from 'react'
 
 import { setDashboardLocaleAction } from '@/app/dashboard-actions'
 import {
@@ -12,22 +12,23 @@ import {
 } from '@/lib/dashboardLocale'
 import { cn } from '@/lib/legal/utils'
 
+const noopSubscribe = () => () => {}
+
+function readLocaleCookie(): DashboardLocale {
+  const entry = document.cookie
+    .split(';')
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(`${DASHBOARD_LOCALE_COOKIE}=`))
+  return normalizeDashboardLocale(entry?.split('=')[1])
+}
+
 export function DashboardLocaleSwitcher() {
   const router = useRouter()
-  const [locale, setLocale] = useState<DashboardLocale>('id')
+  const locale = useSyncExternalStore(noopSubscribe, readLocaleCookie, () => 'id' as DashboardLocale)
   const [pending, startTransition] = useTransition()
-
-  useEffect(() => {
-    const entry = document.cookie
-      .split(';')
-      .map((item) => item.trim())
-      .find((item) => item.startsWith(`${DASHBOARD_LOCALE_COOKIE}=`))
-    setLocale(normalizeDashboardLocale(entry?.split('=')[1]))
-  }, [])
 
   function choose(next: DashboardLocale) {
     if (next === locale || pending) return
-    setLocale(next)
     startTransition(async () => {
       await setDashboardLocaleAction(next)
       router.refresh()

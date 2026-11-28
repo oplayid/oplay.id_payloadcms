@@ -35,35 +35,30 @@ export function CommandPalette({
   onNavigate: (href: string) => void
 }) {
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<SearchHit[]>([])
-  const [loading, setLoading] = useState(false)
-  const [active, setActive] = useState(0)
+  const [search, setSearch] = useState<{ query: string; hits: SearchHit[] } | null>(null)
+  const [activeState, setActiveState] = useState<{ query: string; index: number }>({
+    query: '',
+    index: 0,
+  })
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
 
-  useEffect(() => {
-    let alive = true
-    const keyword = query.trim()
-    if (keyword.length < 2) {
-      setHits([])
-      setLoading(false)
-      return
-    }
+  const keyword = query.trim()
 
-    setLoading(true)
+  useEffect(() => {
+    if (keyword.length < 2) return
+
+    let alive = true
     const timer = setTimeout(() => {
       globalSearchAction(keyword)
         .then((results) => {
-          if (alive) setHits(results)
+          if (alive) setSearch({ query: keyword, hits: results })
         })
         .catch(() => {
-          if (alive) setHits([])
-        })
-        .finally(() => {
-          if (alive) setLoading(false)
+          if (alive) setSearch({ query: keyword, hits: [] })
         })
     }, 220)
 
@@ -71,15 +66,18 @@ export function CommandPalette({
       alive = false
       clearTimeout(timer)
     }
-  }, [query])
+  }, [keyword])
 
-  const keyword = query.trim().toLowerCase()
+  const hits = keyword.length < 2 ? [] : search?.query === keyword ? search.hits : []
+  const loading = keyword.length >= 2 && search?.query !== keyword
+
+  const localKeyword = keyword.toLowerCase()
   const localCommands = useMemo(() => {
-    if (!keyword) return commands
+    if (!localKeyword) return commands
     return commands.filter((item) =>
-      `${item.group} ${item.label} ${item.detail ?? ''}`.toLowerCase().includes(keyword),
+      `${item.group} ${item.label} ${item.detail ?? ''}`.toLowerCase().includes(localKeyword),
     )
-  }, [commands, keyword])
+  }, [commands, localKeyword])
 
   const dataCommands: CommandItem[] = hits.map((hit) => ({
     id: `data-${hit.href}`,
@@ -91,10 +89,8 @@ export function CommandPalette({
   }))
 
   const flatItems: FlatItem[] = [...localCommands, ...dataCommands].slice(0, 16)
-
-  useEffect(() => {
-    setActive(0)
-  }, [query])
+  const active = activeState.query === query ? activeState.index : 0
+  const setActive = (index: number) => setActiveState({ query, index })
 
   const groups = flatItems.reduce<Record<string, FlatItem[]>>((accumulator, item) => {
     accumulator[item.group] = [...(accumulator[item.group] ?? []), item]
@@ -104,11 +100,11 @@ export function CommandPalette({
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActive((current) => Math.min(current + 1, flatItems.length - 1))
+      setActive(Math.min(active + 1, flatItems.length - 1))
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setActive((current) => Math.max(current - 1, 0))
+      setActive(Math.max(active - 1, 0))
     }
     if (event.key === 'Enter' && flatItems[active]) {
       event.preventDefault()

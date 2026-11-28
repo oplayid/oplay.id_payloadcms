@@ -1,19 +1,42 @@
-import type { Access, AccessResult, CollectionConfig } from 'payload'
+import type { Access, AccessResult, CollectionConfig, FieldAccess } from 'payload'
 
 import {
   LEGAL_ASSOCIATE_ROLES,
   LEGAL_FINANCE_ROLES,
+  LEGAL_LAWYER_ROLES,
   LEGAL_LEADERSHIP_ROLES,
   LEGAL_SENIOR_ROLES,
   canRequestManageMatters,
   hasRequestServiceRole,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import { lockActivityRate } from '@/hooks/legal/lockActivityRate'
-import { legalActivityUserFilterOptions } from '@/lib/legal/relationshipFilters'
+import {
+  legalMatterFilterOptions,
+  legalUserFilterOptions,
+} from '@/lib/legal/relationshipFilters'
 
-// The generated types do not know about Phase 1/2 collection slugs yet.
 const mattersRelation = 'matters' as never
+
+/** Pengesahan hanya boleh dilakukan pimpinan, senior, atau keuangan. */
+const statusPersetujuanAccess: FieldAccess = ({ req, siblingData }) => {
+  if (!req.user) return false
+  const nilai = siblingData?.approvalStatus
+  if (nilai === 'approved' || nilai === 'rejected') {
+    return hasRequestServiceRole(
+      req,
+      'legal-cases',
+      ...LEGAL_LEADERSHIP_ROLES,
+      ...LEGAL_SENIOR_ROLES,
+      ...LEGAL_FINANCE_ROLES,
+    )
+  }
+  return hasRequestServiceRole(req, 'legal-cases', ...LEGAL_LAWYER_ROLES)
+}
+
+/** Status tagihan dan tarif historis hanya ditulis oleh pemicu sistem. */
+const onlySystem: FieldAccess = () => false
 
 const canReadActivities: Access = ({ req }): AccessResult => {
   const user = req.user
@@ -33,7 +56,7 @@ const canReadActivities: Access = ({ req }): AccessResult => {
     return true
   }
 
-  // Finance may read only approved time entries, for invoicing purposes.
+  // Keuangan hanya membaca catatan waktu yang sudah disetujui untuk keperluan penagihan.
   if (hasRequestServiceRole(req, 'legal-cases', ...LEGAL_FINANCE_ROLES)) {
     return { approvalStatus: { equals: 'approved' } }
   }
@@ -96,7 +119,7 @@ const canDeleteActivity: Access = ({ req }): AccessResult => {
     return true
   }
 
-  // Internal, non-finance staff may only remove their own unsubmitted drafts.
+  // Staf internal di luar keuangan hanya boleh menghapus drafnya sendiri yang belum dikirim.
   if (hasRequestServiceRole(req, 'legal-cases', ...LEGAL_ASSOCIATE_ROLES, 'paralegal')) {
     return {
       and: [
@@ -123,6 +146,8 @@ export const Activities: CollectionConfig = {
   },
   hooks: {
     beforeChange: [lockActivityRate],
+    afterChange: [catatPerubahanLegal('legal.activity.changed')],
+    afterDelete: [catatPenghapusanLegal('legal.activity.changed')],
   },
   fields: [
     {
@@ -130,13 +155,14 @@ export const Activities: CollectionConfig = {
       type: 'relationship',
       relationTo: mattersRelation,
       required: true,
+      filterOptions: legalMatterFilterOptions,
     },
     {
       name: 'user',
       type: 'relationship',
       relationTo: 'users',
       defaultValue: ({ req }) => req.user?.id as never,
-      filterOptions: legalActivityUserFilterOptions,
+      filterOptions: legalUserFilterOptions,
     },
     {
       name: 'date',
@@ -176,6 +202,7 @@ export const Activities: CollectionConfig = {
       type: 'select',
       options: ['draft', 'submitted', 'approved', 'rejected'],
       defaultValue: 'draft',
+      access: { create: statusPersetujuanAccess, update: statusPersetujuanAccess },
     },
     {
       name: 'billingStatus',
@@ -185,6 +212,7 @@ export const Activities: CollectionConfig = {
       admin: {
         readOnly: true,
       },
+      access: { create: () => false, update: onlySystem },
     },
     {
       name: 'appliedRate',
@@ -192,6 +220,7 @@ export const Activities: CollectionConfig = {
       admin: {
         readOnly: true,
       },
+      access: { create: () => false, update: onlySystem },
     },
     branchField,
   ],

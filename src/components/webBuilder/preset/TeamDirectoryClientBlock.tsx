@@ -85,7 +85,10 @@ export default function TeamDirectoryClientBlock({
     () => (Array.isArray(data.members) ? data.members : []),
     [data.members],
   );
-  const [resolved, setResolved] = useState<TeamDirectoryMember[]>(inline);
+  const [clientList, setClientList] = useState<{
+    key: string;
+    items: TeamDirectoryMember[];
+  } | null>(null);
   const config = useMemo(() => readConfig(data || {}), [data]);
 
   const key = useMemo(
@@ -112,15 +115,19 @@ export default function TeamDirectoryClientBlock({
     ],
   );
 
+  // Kunci render pertama dipakai untuk render sisi peladen; penyunting mengubah konfigurasi ⇒ klien mengambil data.
+  const [initialKey] = useState(key);
+  const resolved =
+    clientList?.key === key
+      ? clientList.items
+      : key === initialKey
+        ? inline
+        : [];
+
   useEffect(() => {
-    if (!isCollection) {
-      setResolved(inline);
-      return;
-    }
-    if (!siteContext?.tenantID || typeof window === "undefined") {
-      setResolved([]);
-      return;
-    }
+    if (!isCollection) return;
+    if (!siteContext?.tenantID || typeof window === "undefined") return;
+    if (clientList?.key === key) return;
 
     let active = true;
     const controller = new AbortController();
@@ -168,18 +175,33 @@ export default function TeamDirectoryClientBlock({
             (a, b) => (order.get(String(a.id)) ?? 0) - (order.get(String(b.id)) ?? 0),
           );
         }
-        setResolved(docs.map((doc) => mapDoc(doc, config.collection)).filter((m) => m.name));
+        setClientList({
+          key,
+          items: docs
+            .map((doc) => mapDoc(doc, config.collection))
+            .filter((m) => m.name),
+        });
       })
       .catch(() => {
-        if (active) setResolved([]);
+        if (active) setClientList({ key, items: [] });
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [
+    clientList?.key,
+    config.category,
+    config.collection,
+    config.ids,
+    config.limit,
+    config.mode,
+    isCollection,
+    key,
+    siteContext?.locale,
+    siteContext?.tenantID,
+  ]);
 
   const members = isCollection ? resolved : inline;
 

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { BlockSiteContext } from '@/components/webBuilder/CanvasRenderer'
 import Container from '@/components/ui/Container'
+import { translate } from '@/i18n/messages'
 import { mediaAlt, mediaSrcSet, mediaUrl } from '@/lib/webbuilder/mediaUrl'
 import { getRoutablePath } from '@/lib/webbuilder/routableCollections'
 import { siteHref } from '@/lib/webbuilder/urls'
@@ -39,7 +40,7 @@ type Props = {
   data: MemberListData
   themeLayout?: string
   siteContext?: BlockSiteContext
-  /** Anggota hasil fetch server (SSR). Bila kosong/undefined, komponen fetch client-side. */
+  /** Anggota hasil pengambilan peladen (SSR). Bila kosong, komponen mengambil dari sisi klien. */
   members?: MemberItem[]
 }
 
@@ -99,9 +100,7 @@ function useListingMembers(
   siteContext: BlockSiteContext | undefined,
   serverMembers?: MemberItem[],
 ) {
-  const hasServerMembers = Array.isArray(serverMembers)
-  const [members, setMembers] = useState<MemberItem[]>(serverMembers || [])
-  const [fetchedKey, setFetchedKey] = useState<string | null>(null)
+  const [clientList, setClientList] = useState<{ key: string; items: MemberItem[] } | null>(null)
 
   const manualIds = useMemo(() => {
     if (data.source !== 'manual' || !Array.isArray(data.members)) return null
@@ -123,22 +122,20 @@ function useListingMembers(
     [data.category, data.limit, data.source, manualIds, siteContext?.locale, siteContext?.tenantID],
   )
 
-  const initialKey = useMemo(() => key, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Kunci render pertama menjadi patokan: selama konfigurasi belum berubah,
+  // data dari render sisi peladen dipakai; setelah penyunting mengubah konfigurasi, klien mengambil data baru.
+  const [initialKey] = useState(key)
+  const useServerData = Array.isArray(serverMembers) && key === initialKey
+  const members = useServerData
+    ? serverMembers || []
+    : clientList?.key === key
+      ? clientList.items
+      : []
 
   useEffect(() => {
-    if (hasServerMembers) {
-      setMembers(serverMembers)
-      setFetchedKey(initialKey)
-    }
-  }, [hasServerMembers, initialKey, serverMembers])
-
-  useEffect(() => {
-    if (!siteContext?.tenantID || typeof window === 'undefined') return
-    if (hasServerMembers && key === initialKey) return
-    if (fetchedKey === key) return
-
-    let active = true
-    const controller = new AbortController()
+    if (typeof window === 'undefined' || useServerData) return
+    if (clientList?.key === key) return
+    if (!siteContext?.tenantID) return
 
     const limit = manualIds && manualIds.length > 0 ? manualIds.length : (data.limit ?? 12)
     const params = new URLSearchParams({
@@ -162,6 +159,8 @@ function useListingMembers(
       })
     }
 
+    let active = true
+    const controller = new AbortController()
     fetch(`/api/members?${params.toString()}`, {
       credentials: 'include',
       signal: controller.signal,
@@ -176,18 +175,27 @@ function useListingMembers(
             (a, b) => (order.get(String(a.id)) ?? 0) - (order.get(String(b.id)) ?? 0),
           )
         }
-        setMembers(docs)
-        setFetchedKey(key)
+        setClientList({ key, items: docs })
       })
       .catch(() => {
-        if (active) setFetchedKey(key)
+        // Biarkan daftar kosong bila pengambilan gagal.
       })
 
     return () => {
       active = false
       controller.abort()
     }
-  }, [data.category, data.source, fetchedKey, hasServerMembers, initialKey, key, manualIds, siteContext?.locale, siteContext?.tenantID])
+  }, [
+    clientList?.key,
+    data.category,
+    data.limit,
+    data.source,
+    key,
+    manualIds,
+    siteContext?.locale,
+    siteContext?.tenantID,
+    useServerData,
+  ])
 
   return members
 }
@@ -206,7 +214,7 @@ export default function MemberListBlockView({
       <section className="w-full py-16">
         <Container containerClass={themeLayout}>
           <p className="text-sm text-(--theme-muted)">
-            Daftar anggota belum dapat dimuat (tenant tidak terdeteksi).
+            Daftar anggota belum dapat dimuat (ruang kerja tidak terdeteksi).
           </p>
         </Container>
       </section>
@@ -247,7 +255,7 @@ export default function MemberListBlockView({
 
         {members.length === 0 ? (
           <p className="text-sm text-(--theme-muted)">
-            {data.emptyMessage || 'Belum ada anggota.'}
+            {data.emptyMessage || translate(siteContext?.locale, 'webbuilder.members.empty')}
           </p>
         ) : null}
 

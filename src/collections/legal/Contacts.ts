@@ -10,6 +10,7 @@ import {
   isRequestLegalAssignment,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 
 const manageContactsAccess: Access = ({ req }) => canRequestManageMatters(req)
 const canAdminContacts = ({ req }: { req: PayloadRequest }) =>
@@ -21,6 +22,10 @@ export const Contacts: CollectionConfig = {
     useAsTitle: 'fullName',
   },
   indexes: [{ fields: ['fullName', 'identityNumber'] }],
+  hooks: {
+    afterChange: [catatPerubahanLegal('legal.contact.changed')],
+    afterDelete: [catatPenghapusanLegal('legal.contact.changed')],
+  },
   access: {
     admin: canAdminContacts,
     read: ({ req }) => {

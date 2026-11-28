@@ -1,7 +1,8 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { authenticated, webOwnerAccess } from '@/access'
 import { branchField } from './branchField'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { normalizeRedirectTarget } from '@/lib/webbuilder/redirectPath'
 import { normalizePagePath } from '@/lib/webbuilder/urls'
 
@@ -19,7 +20,7 @@ export const Redirects: CollectionConfig = {
     plural: 'Redirect',
   },
   admin: {
-    group: 'Web Builder',
+    group: adminGroupLabel('webBuilder'),
     useAsTitle: 'from',
     defaultColumns: ['from', 'to', 'statusCode', 'automatic', 'tenant', 'updatedAt'],
     description:
@@ -48,10 +49,10 @@ export const Redirects: CollectionConfig = {
         const from = fromRaw ? normalizePagePath(String(fromRaw)) : ''
         const to = toRaw ? normalizeRedirectTarget(String(toRaw)) : ''
 
-        if (!from) throw new APIError('Path asal wajib diisi.', 400)
-        if (!to) throw new APIError('Path tujuan wajib diisi.', 400)
+        if (!from) throw new APIError('Jalur asal wajib diisi.', 400)
+        if (!to) throw new APIError('Jalur tujuan wajib diisi.', 400)
         if (from === to) {
-          throw new APIError('Path asal dan tujuan tidak boleh sama.', 400)
+          throw new APIError('Jalur asal dan tujuan tidak boleh sama.', 400)
         }
 
         data.from = from
@@ -90,12 +91,12 @@ export const Redirects: CollectionConfig = {
     ],
     afterChange: [
       async () => {
-        await invalidateContent([CACHE_TAGS.redirects])
+        await emitServiceEvent('shared.redirect.changed')
       },
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.redirects])
+        await emitServiceEvent('shared.redirect.changed')
       },
     ],
   },
@@ -105,16 +106,16 @@ export const Redirects: CollectionConfig = {
       type: 'text',
       required: true,
       index: true,
-      label: 'Dari path',
+      label: 'Dari jalur',
       admin: {
-        description: 'Path lama, contoh: /tentang. Selalu diawali garis miring.',
+        description: 'Jalur lama, contoh: /tentang. Selalu diawali garis miring.',
       },
     },
     {
       name: 'to',
       type: 'text',
       required: true,
-      label: 'Ke path / URL',
+      label: 'Ke jalur / alamat',
       admin: {
         description:
           'Path baru (contoh: /tentang-kami) atau URL lengkap (https://...) untuk tujuan eksternal.',
@@ -125,7 +126,7 @@ export const Redirects: CollectionConfig = {
       type: 'select',
       required: true,
       defaultValue: '301',
-      label: 'Jenis redirect',
+      label: 'Jenis pengalihan',
       options: [
         { label: '301 — Permanen (disarankan)', value: '301' },
         { label: '302 — Sementara', value: '302' },
@@ -138,7 +139,7 @@ export const Redirects: CollectionConfig = {
       label: 'Dibuat otomatis',
       admin: {
         readOnly: true,
-        description: 'Ditandai sistem saat halaman di-rename. Boleh dihapus manual.',
+        description: 'Ditandai sistem saat halaman diganti namanya. Boleh dihapus manual.',
         position: 'sidebar',
       },
     },
@@ -147,7 +148,7 @@ export const Redirects: CollectionConfig = {
       type: 'text',
       label: 'Catatan',
       admin: {
-        description: 'Opsional, mis. alasan redirect atau sumber tautan lama.',
+        description: 'Opsional, misalnya alasan pengalihan atau sumber tautan lama.',
         position: 'sidebar',
       },
     },

@@ -1,8 +1,9 @@
+import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type CollectionConfig } from 'payload'
 import { sharedAssetEditorAccess } from '@/access'
 import { branchField } from './branchField'
 import { publicWebReadWhere } from '@/lib/platform/publicRead'
-import { CACHE_TAGS, invalidateContent } from '@/lib/webbuilder/contentCache'
+import { emitServiceEvent } from '@/platform/events'
 import { syncRedirectForPathChange } from '@/lib/webbuilder/pageRedirectSync'
 import { buildPreviewURL } from '@/lib/webbuilder/pagePaths'
 import { getRoutableListingPath, getRoutablePath } from '@/lib/webbuilder/routableCollections'
@@ -24,7 +25,7 @@ export const Members: CollectionConfig = {
   },
   defaultSort: 'order',
   admin: {
-    group: 'Shared',
+    group: adminGroupLabel('shared'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'position', 'status', 'categories', 'showOnWebsite', '_status', 'tenant'],
     description:
@@ -167,7 +168,7 @@ export const Members: CollectionConfig = {
     ],
     afterChange: [
       async ({ doc, previousDoc, operation, req }) => {
-        await invalidateContent([CACHE_TAGS.members])
+        await emitServiceEvent('shared.member.changed')
 
         try {
           const { revalidatePath } = await import('next/cache')
@@ -208,7 +209,7 @@ export const Members: CollectionConfig = {
     ],
     afterDelete: [
       async () => {
-        await invalidateContent([CACHE_TAGS.members])
+        await emitServiceEvent('shared.member.changed')
       },
     ],
   },
@@ -353,16 +354,17 @@ export const Members: CollectionConfig = {
               label: 'Akun Pengguna (opsional)',
               access: { read: ({ req }) => Boolean(req.user) },
               admin: {
-                description: 'Opsional: tautkan ke akun Users untuk sinkronisasi/penugasan internal.',
+                description: 'Opsional: tautkan ke akun pengguna untuk sinkronisasi dan penugasan internal.',
               },
             },
             {
               name: 'showOnWebsite',
               type: 'checkbox',
               defaultValue: true,
-              label: 'Tampilkan di website publik',
+              label: 'Tampilkan di situs web publik',
               admin: {
-                description: 'Jika diaktifkan, profil dapat muncul di blok website publik (mis. Daftar Anggota).',
+                description:
+                  'Jika diaktifkan, profil dapat muncul pada blok situs web publik (misalnya Daftar Anggota).',
               },
             },
             {
@@ -395,7 +397,7 @@ export const Members: CollectionConfig = {
           ],
         },
         {
-          label: 'Pengalaman & CV',
+          label: 'Pengalaman & riwayat',
           fields: [
             {
               name: 'experience',
@@ -424,7 +426,7 @@ export const Members: CollectionConfig = {
                       label: 'Periode',
                       admin: {
                         width: '50%',
-                        description: 'Contoh: 2020–2024, Jan 2022–Sekarang.',
+                        description: 'Contoh: 2020–2024, Januari 2022–Sekarang.',
                       },
                     },
                     {
