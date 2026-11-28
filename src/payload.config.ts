@@ -34,6 +34,8 @@ import { mcpConfig } from './plugins/mcp'
 import { publicCatalogReadWhere, publicWebReadWhere } from './lib/platform/publicRead'
 import { impersonationAllowsControlPlane } from './lib/platform/impersonationTokens'
 import { createEmailAdapter } from './lib/email'
+import { bootstrapFirstSuperadmin } from './lib/platform/bootstrapSuperadmin'
+import { PlatformBootstrap } from './globals/PlatformBootstrap'
 import { ensurePlatformTenant } from './lib/webbuilder/ensurePlatformTenant'
 import { getServerURL } from './lib/webbuilder/urls'
 
@@ -142,6 +144,7 @@ export default buildConfig({
     },
   },
   collections: [...CONTROL_PLANE_COLLECTIONS, ...SERVICE_COLLECTIONS],
+  globals: [PlatformBootstrap],
   editor: lexicalEditor(),
   secret: payloadSecret,
   // Antarmuka Payload memakai Bahasa Indonesia sebagai fallback; terjemahan
@@ -169,7 +172,8 @@ export default buildConfig({
   },
   sharp,
   onInit: async (payload) => {
-    await ensurePlatformTenant(payload)
+    const platformTenant = await ensurePlatformTenant(payload)
+    await bootstrapFirstSuperadmin(payload, platformTenant)
   },
   plugins: [
     seoPlugin({

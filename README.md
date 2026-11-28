@@ -209,6 +209,9 @@ Gunakan file `.env` (satu sumber untuk development dan production). Variabel uta
 | `PLATFORM_AUTO_SEED` | tidak | `false` untuk mematikan pembuatan tenant platform otomatis |
 | `PLATFORM_TENANT_SLUG` | tidak | Default slug tenant platform awal (`platform` jika tidak di-set) |
 | `PLATFORM_NAME` | tidak | Nama tenant/brand root saat auto-seed dan fallback kredit platform |
+| `BOOTSTRAP_SUPERADMIN_EMAIL` | tidak | Email admin pertama untuk database kosong; bootstrap hanya jalan sekali |
+| `BOOTSTRAP_SUPERADMIN_PASSWORD` | tidak | Password lokal sementara; kosongkan bila login memakai SSO dengan email yang sama |
+| `BOOTSTRAP_SUPERADMIN_DISABLED` | tidak | `true` mematikan bootstrap tanpa menghapus env |
 | `R2_*` (`R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`) | ya untuk upload object storage | Jika tidak lengkap, upload ke storage S3/R2 tidak aktif sesuai konfigurasi |
 | `R2_PUBLIC_URL` | disarankan untuk produksi | Public origin file R2; juga dipakai build untuk `next/image` remote patterns |
 | `R2_REGION` | tidak | Region bucket S3/R2 bila penyedia memerlukannya |
@@ -239,10 +242,36 @@ jadi akan dicoba ulang pada cron berikutnya. Branding email tenant memakai
 `tenants.whiteLabel.email` hanya bila entitlement `customEmailBranding`
 diizinkan.
 
-Superadmin tidak diatur via email: gunakan
+### Admin pertama saat database masih kosong
+
+Untuk instalasi baru, cukup isi env berikut **sebelum restart pertama**:
+
+```env
+BOOTSTRAP_SUPERADMIN_EMAIL=admin@example.com
+BOOTSTRAP_SUPERADMIN_PASSWORD=<password-sementara>
+```
+
+`BOOTSTRAP_SUPERADMIN_PASSWORD` boleh dikosongkan bila SSO/Pocket ID sudah
+aktif dan email yang sama dipakai untuk login. Saat `onInit` berjalan, aplikasi
+akan:
+
+1. membuat tenant platform bila belum ada,
+2. membuat atau mempromosikan email tersebut menjadi `superadmin`,
+3. memberi keanggotaan `owner` tenant platform lewat `tenant-memberships`,
+4. menulis penanda di global `platform-bootstrap` supaya **tidak terulang**.
+
+Setelah berhasil, login lewat `/login` (bukan langsung `/admin/login`) supaya
+cookie admin dibuat, lalu **hapus kedua env bootstrap dari Coolify** dan
+restart. Penanda ada di database, jadi bootstrap tidak aktif lagi walaupun env
+lupa dihapus. `BOOTSTRAP_SUPERADMIN_DISABLED=true` bisa dipakai untuk mematikan
+sementara tanpa menghapus env.
+
+Untuk instalasi yang sudah punya user, bootstrap tidak dipakai. Promosikan
+lewat CLI yang punya akses database:
 
 ```bash
 pnpm promote:superadmin --email=admin@example.com
+pnpm assign:paas-owner --email=admin@example.com --tenant=oplay
 ```
 
 Setelah mengubah model RBAC, jalankan sekali:

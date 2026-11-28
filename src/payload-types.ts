@@ -144,8 +144,12 @@ export interface Config {
     defaultIDType: string;
   };
   fallbackLocale: ('false' | 'none' | 'null') | false | null | ('id' | 'en') | ('id' | 'en')[];
-  globals: {};
-  globalsSelect: {};
+  globals: {
+    'platform-bootstrap': PlatformBootstrap;
+  };
+  globalsSelect: {
+    'platform-bootstrap': PlatformBootstrapSelect<false> | PlatformBootstrapSelect<true>;
+  };
   locale: 'id' | 'en';
   widgets: {
     collections: CollectionsWidget;
@@ -8105,6 +8109,30 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
   batch?: T;
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "platform-bootstrap".
+ */
+export interface PlatformBootstrap {
+  id: string;
+  completedAt?: string | null;
+  superadminEmail?: string | null;
+  method?: ('created' | 'promoted' | 'existing') | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "platform-bootstrap_select".
+ */
+export interface PlatformBootstrapSelect<T extends boolean = true> {
+  completedAt?: T;
+  superadminEmail?: T;
+  method?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  globalType?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
