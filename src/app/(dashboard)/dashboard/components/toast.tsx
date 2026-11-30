@@ -1,6 +1,9 @@
 'use client'
 
 import { AlertCircle, CheckCircle2, X } from 'lucide-react'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
+
 import {
   createContext,
   useCallback,
@@ -17,6 +20,7 @@ const ToastContext = createContext<{
 } | null>(null)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const locale = useAppLocale()
   const [toasts, setToasts] = useState<Toast[]>([])
 
   const dismiss = useCallback((id: number) => {
@@ -52,7 +56,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             )}
             <p className="flex-1 text-sm">{toast.message}</p>
             <button
-              aria-label="Tutup notifikasi"
+              aria-label={translate(locale, 'dashboard.toast.closeNotification')}
               className="rounded p-0.5 text-muted-foreground hover:bg-muted"
               onClick={() => dismiss(toast.id)}
               type="button"

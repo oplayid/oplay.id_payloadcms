@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { isSuperAdmin } from '@/access'
-import { hasServiceRoleForTenant, isTenantOwner } from '@/access/legal/roles'
+import { hasManagerServiceRoleForTenant, isTenantOwner } from '@/access/legal/roles'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import {
   deriveFormFields,
@@ -49,9 +49,9 @@ export type CollectionMeta = {
   global?: boolean
 }
 
-const WEB_VIEW_ROLES = ['editor']
-const WEB_EDIT_ROLES = ['editor']
-const WEB_OWNER_ROLES = ['editor']
+// Web Builder tidak punya peran staf: wewenang dihitung dari `tenantRole`.
+// Array peran dipertahankan agar bentuk metadata dashboard tetap seragam.
+const WEB_MANAGER_ROLES: string[] = []
 
 /** Tema/template adalah aset platform global; hanya superadmin yang mengubah. */
 const GLOBAL_CONFIG_SLUGS = new Set<WebDashSlug>(['themes', 'templates'])
@@ -261,18 +261,15 @@ const BASE_META: Record<
  * consume the same service-category permissions.
  */
 export const COLLECTION_META: Record<WebDashSlug, CollectionMeta> = Object.fromEntries(
-  WEB_DASH_SLUGS.map((slug) => {
-    const ownerOnly = ['themes', 'templates', 'redirects', 'tenants'].includes(slug)
-    return [
-      slug,
-      {
-        ...BASE_META[slug],
-        viewRoles: ownerOnly ? WEB_OWNER_ROLES : WEB_VIEW_ROLES,
-        createRoles: ownerOnly ? WEB_OWNER_ROLES : WEB_EDIT_ROLES,
-        deleteRoles: ownerOnly ? WEB_OWNER_ROLES : WEB_EDIT_ROLES,
-      },
-    ]
-  }),
+  WEB_DASH_SLUGS.map((slug) => [
+    slug,
+    {
+      ...BASE_META[slug],
+      viewRoles: WEB_MANAGER_ROLES,
+      createRoles: WEB_MANAGER_ROLES,
+      deleteRoles: WEB_MANAGER_ROLES,
+    },
+  ]),
 ) as Record<WebDashSlug, CollectionMeta>
 
 export function resolveSlug(value: string | undefined): WebDashSlug | null {
@@ -299,13 +296,7 @@ export function canView(
 ): boolean {
   if (!canManageWebScope(slug, user, tenantID)) return false
   if (bypassesWebServiceRole(slug, user)) return true
-  return hasServiceRoleForTenant(
-    user,
-    'web-builder',
-    COLLECTION_META[slug].viewRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'web-builder', tenantID, branchID)
 }
 
 export function canCreate(
@@ -316,13 +307,7 @@ export function canCreate(
 ): boolean {
   if (!canManageWebScope(slug, user, tenantID)) return false
   if (bypassesWebServiceRole(slug, user)) return true
-  return hasServiceRoleForTenant(
-    user,
-    'web-builder',
-    COLLECTION_META[slug].createRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'web-builder', tenantID, branchID)
 }
 
 export function canDelete(
@@ -333,13 +318,7 @@ export function canDelete(
 ): boolean {
   if (!canManageWebScope(slug, user, tenantID)) return false
   if (bypassesWebServiceRole(slug, user)) return true
-  return hasServiceRoleForTenant(
-    user,
-    'web-builder',
-    COLLECTION_META[slug].deleteRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'web-builder', tenantID, branchID)
 }
 
 export function canEdit(
@@ -350,24 +329,19 @@ export function canEdit(
 ): boolean {
   if (!canManageWebScope(slug, user, tenantID)) return false
   if (bypassesWebServiceRole(slug, user)) return true
-  return hasServiceRoleForTenant(
-    user,
-    'web-builder',
-    COLLECTION_META[slug].createRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'web-builder', tenantID, branchID)
 }
 
 export function getFormFields(
   slug: WebDashSlug,
   payload: any,
-  options: { id?: string | null; collection?: any; user?: unknown } = {},
+  options: { id?: string | null; collection?: any; user?: unknown; locale?: string | null } = {},
 ): DashboardFieldView[] {
   const collection = options.collection ?? getCollection(payload, slug)
   const fields = deriveFormFields(collection, slug, {
     includeStatus: true,
     includePassword: false,
+    locale: options.locale,
   })
 
   if (slug === 'tenants' && !isSuperAdmin(options.user)) {

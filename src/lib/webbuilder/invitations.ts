@@ -2,8 +2,10 @@ import { cache } from 'react'
 import { getPayload, type Where } from 'payload'
 import config from '@payload-config'
 import type { Tenant } from '@/payload-types'
+import { relationID } from '@/lib/platform/ids'
 import { buildCanonicalURLs, faviconFromTenant, type LayoutMode } from './pageBuilder'
 import { getThemeData } from './getTheme'
+import { themeRefValue } from './themeRef'
 import { resolveSiteContext, type SiteContext } from './site'
 import { getTenantChrome, type SiteChrome } from './siteChrome'
 import { INVITATION_PREFIX, normalizeInvitationKey } from './invitationLink'
@@ -73,6 +75,7 @@ export type InvitationEventDoc = {
   giftAddress?: string | null
   gallery?: InvitationEventInfo['gallery']
   invitationPage?: InvitationPageDoc | string | null
+  branch?: unknown
   _status?: string | null
 }
 
@@ -92,6 +95,7 @@ export type InvitationGuestDoc = {
   rsvpAt?: string | null
   viewCount?: number | null
   event?: InvitationEventDoc | string | null
+  branch?: unknown
 }
 
 export type InvitationRecord = {
@@ -145,24 +149,11 @@ export function toEventInfo(doc: InvitationEventDoc): InvitationEventInfo {
 }
 
 function pickTenantThemePreset(tenant: Tenant): string | null {
-  const raw = (tenant as Tenant & { themePreset?: unknown }).themePreset
-  if (typeof raw === 'string' && raw.trim()) return raw.trim()
-  if (raw && typeof raw === 'object') {
-    const record = raw as { id?: string; slug?: string }
-    if (typeof record.id === 'string' && record.id) return record.id
-    if (typeof record.slug === 'string' && record.slug) return record.slug
-  }
-  return null
+  return themeRefValue((tenant as { themePreset?: unknown }).themePreset)
 }
 
 function pickPageThemePreset(page: InvitationPageDoc | null): string | null {
-  if (!page) return null
-  const raw = page.themePreset
-  if (typeof raw === 'string' && raw.trim()) return raw
-  if (raw && typeof raw === 'object' && typeof (raw as { id?: string }).id === 'string') {
-    return (raw as { id: string }).id
-  }
-  return null
+  return page ? themeRefValue(page.themePreset) : null
 }
 
 async function queryGuest(
@@ -308,6 +299,8 @@ export type InvitationContentData = {
   eventID: string
   tenant: Tenant
   tenantID: string
+  /** ID cabang acara/tamu, dipakai untuk membatasi preview bercakupan cabang. */
+  branchID?: string | null
   site: SiteContext
   theme: Record<string, any>
   favicon: string
@@ -386,6 +379,7 @@ async function buildInvitationData(
     eventID: eventDoc.id,
     tenant,
     tenantID: tenant.id,
+    branchID: relationID(eventDoc.branch) ?? relationID(guestDoc.branch),
     site,
     theme,
     favicon: faviconFromTenant(tenant),

@@ -71,7 +71,7 @@ export const conflictCheckEndpoint: Endpoint = {
   method: 'post',
   handler: async (req) => {
     if (!req.user) {
-      throw new APIError(translate('id', 'errors.unauthorized'), 401)
+      throw new APIError(translate(req.locale, 'errors.unauthorized'), 401)
     }
     if (
       roleAllows(isClient, req) ||
@@ -79,23 +79,23 @@ export const conflictCheckEndpoint: Endpoint = {
         ((req.user as { roles?: string[] }).roles ?? []).includes('client')) ||
       (req.user as { role?: unknown }).role === 'client'
     ) {
-      throw new APIError(translate('id', 'errors.clientsCannotConflictCheck'), 403)
+      throw new APIError(translate(req.locale, 'errors.clientsCannotConflictCheck'), 403)
     }
 
     const tenantID = await getRequestEffectiveTenantID(req)
     if (!tenantID || !canRequestAccessService(req, 'legal-cases')) {
-      throw new APIError(translate('id', 'errors.legalAccessRequired'), 403)
+      throw new APIError(translate(req.locale, 'errors.legalAccessRequired'), 403)
     }
 
     if (typeof req.json !== 'function') {
-      throw new APIError(translate('id', 'errors.invalidBody'), 400)
+      throw new APIError(translate(req.locale, 'errors.invalidBody'), 400)
     }
 
     let body: ConflictCheckBody
     try {
       body = (await req.json()) as ConflictCheckBody
     } catch {
-      throw new APIError(translate('id', 'errors.invalidBody'), 400)
+      throw new APIError(translate(req.locale, 'errors.invalidBody'), 400)
     }
 
     const clientName = asText(body?.clientName)
@@ -104,7 +104,7 @@ export const conflictCheckEndpoint: Endpoint = {
     const matterTitle = asText(body?.matterTitle)
 
     if (!clientName && !identityNumber && opposingPartyNames.length === 0 && !matterTitle) {
-      throw new APIError(translate('id', 'errors.conflictCheckInputRequired'), 400)
+      throw new APIError(translate(req.locale, 'errors.conflictCheckInputRequired'), 400)
     }
 
     try {
@@ -179,25 +179,25 @@ export const conflictCheckEndpoint: Endpoint = {
 
           const reasons: string[] = []
           if (asIds(matter.opposingParties).some((id) => matchedContactIds.includes(id))) {
-            reasons.push(translate('id', 'errors.conflictReasonOpposingParty'))
+            reasons.push(translate(req.locale, 'errors.conflictReasonOpposingParty'))
           }
           if (
             matterTitle &&
             typeof matter.title === 'string' &&
             matter.title.toLowerCase().includes(matterTitle.toLowerCase())
           ) {
-            reasons.push(translate('id', 'errors.conflictReasonSimilarTitle'))
+            reasons.push(translate(req.locale, 'errors.conflictReasonSimilarTitle'))
           }
           const matterClientId = asId(matter.client)
           if (matterClientId && clientIds.includes(matterClientId)) {
-            reasons.push(translate('id', 'errors.conflictReasonSameClient'))
+            reasons.push(translate(req.locale, 'errors.conflictReasonSameClient'))
           }
 
           seen.add(matterId)
           matches.push({
             matterId,
             title: typeof matter.title === 'string' ? matter.title : '',
-            reason: reasons.join('; ') || translate('id', 'errors.conflictReasonGeneric'),
+            reason: reasons.join('; ') || translate(req.locale, 'errors.conflictReasonGeneric'),
           })
         }
       }
@@ -208,10 +208,10 @@ export const conflictCheckEndpoint: Endpoint = {
         throw error
       }
       req.payload.logger.error({
-        msg: translate('id', 'errors.conflictCheckFailed'),
+        msg: translate(req.locale, 'errors.conflictCheckFailed'),
         err: error instanceof Error ? error.message : String(error),
       })
-      throw new APIError(translate('id', 'errors.conflictCheckFailed'), 500)
+      throw new APIError(translate(req.locale, 'errors.conflictCheckFailed'), 500)
     }
   },
 }

@@ -1,13 +1,13 @@
 import type { PayloadRequest } from 'payload'
 
 import {
+  GRANTABLE_SERVICE_MODULES,
   SERVICE_BRANCH_FIELDS,
-  SERVICE_MODULES,
   SERVICE_ROLE_FIELDS,
   SERVICE_SCOPE_FIELDS,
   canManageTenant,
   effectiveTenantRole,
-  type ServiceModule,
+  type GrantableServiceModule,
 } from '@/access/legal/roles'
 import { relationID } from './ids'
 
@@ -41,7 +41,8 @@ type MirrorRow = Record<string, unknown> & {
 const NO_SKIP = {
   skipMembershipSync: true,
   skipMirrorSync: true,
-  skipAuditLog: true,
+  // Hook kanonik tetap mengaudit perubahan. Flag ini hanya mencegah rekursi
+  // sinkronisasi; jangan mematikan jejak audit RBAC.
 }
 
 function key(tenantID: string, branchID: string | null, role: string): string {
@@ -54,7 +55,7 @@ function blankRow(tenantID: string, tenantRole: string, branchID: string | null)
     tenantRole,
     branch: branchID,
   }
-  for (const service of SERVICE_MODULES) {
+  for (const service of GRANTABLE_SERVICE_MODULES) {
     row[SERVICE_ROLE_FIELDS[service]] = 'none'
     row[SERVICE_SCOPE_FIELDS[service]] = 'tenant'
     row[SERVICE_BRANCH_FIELDS[service]] = null
@@ -92,9 +93,9 @@ export function buildMirrorRows(
   for (const grant of activeGrants) {
     const tenantID = relationID(grant.tenant)
     const roleValue = typeof grant.role === 'string' ? grant.role : ''
-    const serviceKey = grant.module as ServiceModule | undefined
+    const serviceKey = grant.module as GrantableServiceModule | undefined
     if (!tenantID || !serviceKey || !roleValue || roleValue === 'none') continue
-    if (!SERVICE_MODULES.includes(serviceKey)) continue
+    if (!(GRANTABLE_SERVICE_MODULES as readonly string[]).includes(serviceKey)) continue
 
     const scope = grant.scope === 'branch' ? 'branch' : 'tenant'
     const grantBranch = scope === 'branch' ? relationID(grant.branch) : null
@@ -200,7 +201,7 @@ export async function syncUserAccessRows({
     string,
     {
       tenant: string
-      module: ServiceModule
+      module: GrantableServiceModule
       role: string
       scope: 'tenant' | 'branch'
       branch: string | null
@@ -221,7 +222,7 @@ export async function syncUserAccessRows({
     }
 
     if (role === 'owner' || role === 'branch_manager') continue
-    for (const service of SERVICE_MODULES) {
+    for (const service of GRANTABLE_SERVICE_MODULES) {
       const roleValue = row[SERVICE_ROLE_FIELDS[service]]
       if (typeof roleValue !== 'string' || !roleValue || roleValue === 'none') continue
       const gKey = `${tenantID}:${service}`
@@ -334,7 +335,7 @@ export async function syncUserAccessRows({
 
   for (const doc of existingGrants.docs as GrantDoc[]) {
     const tenantID = relationID(doc.tenant)
-    const serviceKey = doc.module as ServiceModule | undefined
+    const serviceKey = doc.module as GrantableServiceModule | undefined
     if (!tenantID || !serviceKey) continue
     if (desiredGrants.has(`${tenantID}:${serviceKey}`)) continue
     if (

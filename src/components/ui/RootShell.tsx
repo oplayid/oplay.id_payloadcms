@@ -11,14 +11,21 @@ export default async function RootShell({
   children,
   className,
   style,
+  lang: requestedLang,
 }: {
   children: ReactNode
   className?: string
   /** Token branding tenant (--brand-* dan --theme-*). */
   style?: CSSProperties
+  /** Locale eksplisit dari dashboard/portal; fallback ke header `x-locale`. */
+  lang?: string
 }) {
   const headersList = await headers()
-  const lang = headersList.get('x-locale') === 'en' ? 'en' : 'id'
+  const lang = requestedLang === 'en' || requestedLang === 'id'
+    ? requestedLang
+    : headersList.get('x-locale') === 'en'
+      ? 'en'
+      : 'id'
 
   const bodyClassName = ['app-shell', 'antialiased', className].filter(Boolean).join(' ')
 

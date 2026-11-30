@@ -61,6 +61,7 @@ export const Members: CollectionConfig = {
             : getRoutableListingPath('members'),
           locale: locale?.code === 'en' ? 'en' : 'id',
           origin: getServerURL(),
+          branch: (doc as { branch?: unknown }).branch,
         })
       },
     },
@@ -72,10 +73,11 @@ export const Members: CollectionConfig = {
   },
   access: {
     // Tamu publik hanya boleh melihat anggota yang ditampilkan di website dan
-    // sudah publish pada tenant yang bersangkutan.
+    // sudah publish pada tenant yang bersangkutan. Jika tenant tidak bisa
+    // di-resolve dari Host, akses ditolak — jangan jatuh ke `true`.
     read: async ({ req }) => {
-      const publicWhere = await publicWebReadWhere(req, 'members')
-      return publicWhere || true
+      if (req.user) return true
+      return publicWebReadWhere(req, 'members')
     },
     create: sharedAssetEditorAccess,
     update: sharedAssetEditorAccess,

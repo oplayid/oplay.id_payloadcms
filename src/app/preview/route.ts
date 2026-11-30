@@ -2,7 +2,7 @@ import { draftMode } from 'next/headers'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getPayload } from 'payload'
 import config from '@payload-config'
-import { userHasTenantAccess } from '@/access'
+import { canPreviewWebBuilder } from '@/lib/webbuilder/previewAccess'
 import { getPlatformHost, getServerURL, isLocale } from '@/lib/webbuilder/urls'
 import type { User } from '@/payload-types'
 
@@ -38,7 +38,7 @@ function previewOrigin(fallback: string): string {
  * Pintu masuk Live Preview.
  *
  * - Wajib login (cookie Payload).
- * - Tenant harus di-assign ke user (kecuali superadmin).
+ * - User harus memiliki grant editor Web Builder pada tenant/cabang yang diminta.
  * - Mengaktifkan draftMode lalu redirect ke halaman publik.
  *
  * Draft tidak pernah bisa diakses lewat `?draft=true` di halaman publik.
@@ -49,6 +49,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const url = req.nextUrl
   const path = safeRedirectPath(url.searchParams.get('path')) || '/'
   const tenantID = url.searchParams.get('tenant') || undefined
+  const branchID = url.searchParams.get('branch') || undefined
   const localeParam = url.searchParams.get('locale')
   const locale = isLocale(localeParam) ? localeParam : undefined
 
@@ -62,8 +63,10 @@ export async function GET(req: NextRequest): Promise<Response> {
     return new NextResponse('Parameter tenant wajib disertakan.', { status: 400 })
   }
 
-  if (!userHasTenantAccess(user as User, tenantID)) {
-    return new NextResponse('Anda tidak memiliki akses ke tenant ini.', { status: 403 })
+  if (!canPreviewWebBuilder(user as User, tenantID, branchID)) {
+    return new NextResponse('Anda tidak memiliki izin preview Web Builder pada tenant ini.', {
+      status: 403,
+    })
   }
 
   const draft = await draftMode()

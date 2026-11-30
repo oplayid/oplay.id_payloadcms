@@ -1,5 +1,6 @@
 // src/collections/shared/Users.ts
 import { adminGroupLabel } from '@/i18n/adminGroups'
+import { localizedLabel, translate } from '@/i18n/messages'
 import {
   APIError,
   type CollectionConfig,
@@ -8,15 +9,15 @@ import {
   type Where,
 } from 'payload'
 import { isSuperAdmin, superAdminFieldOnly } from '@/access'
-import { fieldLabel } from '@/lib/legal/dashboard'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import { applyImpersonationToUser } from '@/lib/platform/impersonation'
 import {
   LEGAL_FINANCE_ROLES,
   LEGAL_LEADERSHIP_ROLES,
+  GRANTABLE_SERVICE_MODULES,
   SERVICE_BRANCH_FIELDS,
-  SERVICE_MODULES,
   SERVICE_ROLE_FIELDS,
   SERVICE_ROLE_VALUES,
   SERVICE_SCOPE_FIELDS,
@@ -34,10 +35,11 @@ import {
   isLegalRoleForOrganization,
   isManagerAssignableServiceRole,
   isRequestTenantManager,
+  serviceModuleLabel,
   isSuperAdmin as isPlatformSuperAdmin,
   isTenantOwner,
   normalizeLegalOrganizationType,
-  type ServiceModule,
+  type GrantableServiceModule,
 } from '@/access/legal/roles'
 
 const canSuperadminManageAccounts = (req: PayloadRequest): boolean =>
@@ -74,7 +76,7 @@ const roleReadAccess: FieldAccess = ({ req, id, doc }) => {
 
 const serviceRoleOptions = (values: readonly string[]) =>
   values.map((value) => ({
-    label: fieldLabel(value),
+    label: localizedFieldLabel(value),
     value,
   }))
 
@@ -98,12 +100,6 @@ type TenantAssignmentInfo = {
   organizationType: ReturnType<typeof normalizeLegalOrganizationType>
   activeModules: string[]
   hasMultipleBranches: boolean
-}
-
-const SERVICE_MODULE_LABELS: Record<ServiceModule, string> = {
-  'web-builder': 'Web Builder',
-  'legal-cases': 'Legal Management',
-  'ecommerce-catalog': 'E-Commerce',
 }
 
 /**
@@ -161,7 +157,7 @@ async function validateTenantAssignments({
 
     const info = byID.get(tenantID)
     if (!info) {
-      throw new APIError('Ruang kerja pada keanggotaan tidak ditemukan.', 400)
+      throw new APIError(translate(req.locale, 'errors.dashboard.workspaceUnavailable'), 400)
     }
 
     const tenantRole = effectiveTenantRole(row as never)
@@ -183,7 +179,7 @@ async function validateTenantAssignments({
       )
     }
 
-    for (const serviceKey of SERVICE_MODULES) {
+    for (const serviceKey of GRANTABLE_SERVICE_MODULES) {
       const role = row[SERVICE_ROLE_FIELDS[serviceKey]]
       if (role === null || role === undefined || role === '' || role === 'none') continue
 
@@ -195,7 +191,7 @@ async function validateTenantAssignments({
       }
       if (!info.activeModules.includes(serviceKey)) {
         throw new APIError(
-          `Modul ${SERVICE_MODULE_LABELS[serviceKey]} belum diaktifkan pengelola platform pada ruang kerja ini.`,
+          `${serviceModuleLabel(serviceKey, req.locale)} — ${translate(req.locale, 'errors.dashboard.moduleInactive')}`,
           400,
         )
       }
@@ -215,7 +211,7 @@ async function validateTenantAssignments({
         }
         if (!isLegalRoleForOrganization(role, info.organizationType)) {
           throw new APIError(
-            `Peran "${String(role)}" tidak tersedia untuk kategori organisasi hukum ini.`,
+            translate(req.locale, 'errors.roleUnavailableForService', { role: String(role) }),
             400,
           )
         }
@@ -224,7 +220,7 @@ async function validateTenantAssignments({
       const key = `${tenantID}:${serviceKey}`
       if (seenServiceAssignments.has(key)) {
         throw new APIError(
-          `Peran ${SERVICE_MODULE_LABELS[serviceKey]} hanya boleh ditetapkan sekali per ruang kerja.`,
+          `Peran ${serviceModuleLabel(serviceKey, req.locale)} hanya boleh ditetapkan sekali per ruang kerja.`,
           400,
         )
       }
@@ -233,24 +229,27 @@ async function validateTenantAssignments({
       const scope = row[SERVICE_SCOPE_FIELDS[serviceKey]]
       if (!actor || actorIsSuperAdmin || isTenantOwner(actor, tenantID)) {
         if (scope === 'branch') {
-          throw new APIError('Pengelola utama hanya dapat memberikan akses seluruh cabang.', 400)
+          throw new APIError(translate(req.locale, 'errors.tenantScopeWithBranch'), 400)
         }
         continue
       }
       const actorBranches = getManagerBranchIDs(actor, tenantID)
 
       if (scope !== 'branch') {
-        throw new APIError('Pengelola cabang hanya dapat memberikan akses pada cabangnya.', 400)
+        throw new APIError(translate(req.locale, 'errors.branchOutsideManagerScope'), 400)
       }
       const serviceBranch = tenantBranchIDFromEntry(row, serviceKey)
       if (!serviceBranch || !actorBranches.includes(serviceBranch)) {
-        throw new APIError('Cabang akses layanan harus berada di bawah wewenang pengelola cabang.', 400)
+        throw new APIError(translate(req.locale, 'errors.branchOutsideManagerScope'), 400)
       }
     }
   }
 }
 
-function tenantBranchIDFromEntry(row: Record<string, unknown>, serviceKey: ServiceModule): string | null {
+function tenantBranchIDFromEntry(
+  row: Record<string, unknown>,
+  serviceKey: GrantableServiceModule,
+): string | null {
   const value = row[SERVICE_BRANCH_FIELDS[serviceKey]]
   if (value && typeof value === 'object') {
     const id = (value as { id?: unknown }).id
@@ -266,6 +265,9 @@ function tenantBranchIDFromEntry(row: Record<string, unknown>, serviceKey: Servi
  */
 function userReadWhere(user: any): true | false | Where {
   if (!user) return false
+  // Akun adalah control plane. Sesi impersonasi scoped tidak boleh membaca
+  // daftar pengguna, termasuk saat pemiliknya adalah superadmin.
+  if (isPlatformSuperAdmin(user) && !impersonationAllowsControlPlane(user)) return false
   if (isPlatformSuperAdmin(user)) return true
 
   const clauses: Where[] = [{ id: { equals: user.id } }]
@@ -303,7 +305,7 @@ export const Users: CollectionConfig = {
   access: {
     // Panel admin Payload bukan antarmuka input untuk pengguna biasa. Semua
     // operasi tambah, baca, ubah, dan hapus dilakukan di dasbor layanan; /admin hanya untuk pengelola platform.
-    admin: ({ req }) => isSuperAdmin(req.user),
+    admin: ({ req }) => canSuperadminManageAccounts(req),
     read: ({ req }) => userReadWhere(req.user),
     create: ({ req }) =>
       Boolean(req.user) &&
@@ -457,7 +459,7 @@ export const Users: CollectionConfig = {
     {
       name: 'name',
       type: 'text',
-      label: 'Nama',
+      label: localizedFieldLabel('name'),
     },
     {
       name: 'role',
@@ -466,9 +468,9 @@ export const Users: CollectionConfig = {
       defaultValue: 'member',
       saveToJWT: true,
       options: [
-        { label: 'Anggota', value: 'member' },
-        { label: 'Pengelola platform', value: 'superadmin' },
-        { label: 'Klien', value: 'client' },
+        { label: localizedFieldLabel('member'), value: 'member' },
+        { label: localizedFieldLabel('superadmin'), value: 'superadmin' },
+        { label: localizedFieldLabel('client'), value: 'client' },
       ],
       access: {
         create: roleWriteAccess,
@@ -484,7 +486,9 @@ export const Users: CollectionConfig = {
     // Kolom lama tetap ada sebagai cadangan migrasi, tetapi disembunyikan dan
     // hanya bisa ditulis pengelola platform. Sumber kebenaran baru ada pada
     // kolom baris `tenants[]` yang disuntikkan oleh plugin multi-tenant.
-    ...(['web-builder', 'legal-cases', 'ecommerce-catalog'] as ServiceModule[]).map((module) => ({
+    // Web Builder/E-Commerce tidak punya role staf; akses keduanya turunan
+    // dari `tenantRole`, sehingga hanya field Legal yang tersisa.
+    ...GRANTABLE_SERVICE_MODULES.map((module) => ({
       name: SERVICE_ROLE_FIELDS[module],
       type: 'select' as const,
       options: serviceRoleOptions(SERVICE_ROLE_VALUES[module]),
@@ -508,7 +512,7 @@ export const Users: CollectionConfig = {
         update: rateFieldAccess,
       },
     },
-    { name: 'phoneNumber', type: 'text', label: 'No. Telepon' },
+    { name: 'phoneNumber', type: 'text', label: localizedFieldLabel('phoneNumber') },
     {
       name: 'clientProfile',
       type: 'relationship',
@@ -516,7 +520,7 @@ export const Users: CollectionConfig = {
       saveToJWT: true,
       admin: {
         condition: (data) => data?.role === 'client',
-        description: 'Tautan ke data kontak klien (untuk pengguna klien).',
+        description: localizedLabel('admin.fields.contactLink.description'),
       },
       access: {
         create: superAdminOrTenantManager,
@@ -527,11 +531,11 @@ export const Users: CollectionConfig = {
       name: 'ssoManaged',
       type: 'checkbox',
       defaultValue: false,
-      label: 'Akun dikelola SSO',
+      label: localizedLabel('admin.fields.ssoManaged.label'),
       admin: {
         position: 'sidebar',
         readOnly: true,
-        description: 'Dikelola otomatis oleh alur SSO. Jangan diubah manual.',
+        description: localizedLabel('admin.fields.ssoManaged.description'),
       },
       access: {
         update: superAdminFieldOnly,

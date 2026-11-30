@@ -1,5 +1,7 @@
 import type { Access, FieldAccess, Where } from 'payload'
 
+import { CLIENT_ACTIVE_MATTER_STATUS, portalGrantScope } from '@/lib/legal/portalAccessTokens'
+
 import {
   LEGAL_ADMIN_ROLES,
   LEGAL_ASSOCIATE_ROLES,
@@ -43,7 +45,17 @@ export function clientMatterQuery(user: any): Where | null {
   const clientProfileId = getClientProfileId(user)
   if (!clientProfileId) return null
 
-  return { client: { equals: clientProfileId } }
+  const clauses: Where[] = [
+    { client: { equals: clientProfileId } },
+    CLIENT_ACTIVE_MATTER_STATUS,
+  ]
+
+  // Klien dengan magic link hanya boleh membuka satu perkara yang tertera
+  // pada grant. Akun klien biasa tidak membawa field ini.
+  const grant = portalGrantScope(user)
+  if (grant) clauses.push({ id: { equals: grant.matterID } } as Where)
+
+  return { and: clauses }
 }
 
 export const matterReadAccess: Access = ({ req }) => {

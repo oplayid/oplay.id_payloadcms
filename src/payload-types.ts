@@ -93,6 +93,7 @@ export interface Config {
     tasks: Task;
     expenses: Expense;
     'retainer-transactions': RetainerTransaction;
+    'legal-portal-grants': LegalPortalGrant;
     'product-categories': ProductCategory;
     products: Product;
     'catalog-inquiries': CatalogInquiry;
@@ -130,6 +131,7 @@ export interface Config {
     tasks: TasksSelect<false> | TasksSelect<true>;
     expenses: ExpensesSelect<false> | ExpensesSelect<true>;
     'retainer-transactions': RetainerTransactionsSelect<false> | RetainerTransactionsSelect<true>;
+    'legal-portal-grants': LegalPortalGrantsSelect<false> | LegalPortalGrantsSelect<true>;
     'product-categories': ProductCategoriesSelect<false> | ProductCategoriesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
     'catalog-inquiries': CatalogInquiriesSelect<false> | CatalogInquiriesSelect<true>;
@@ -213,7 +215,6 @@ export interface User {
    * Identitas platform. Pengelola platform berlaku global; peran ruang kerja dan peran layanan ada di keanggotaan ruang kerja.
    */
   role: 'member' | 'superadmin' | 'client';
-  webServiceRole?: ('none' | 'editor') | null;
   legalServiceRole?:
     | (
         | 'none'
@@ -230,15 +231,14 @@ export interface User {
         | 'internship'
       )
     | null;
-  catalogServiceRole?: ('none' | 'marketing') | null;
   hourlyRate?: number | null;
   phoneNumber?: string | null;
   /**
-   * Tautan ke data kontak klien (untuk pengguna klien).
+   * Link to the client contact record (for client users).
    */
   clientProfile?: (string | null) | Contact;
   /**
-   * Dikelola otomatis oleh alur SSO. Jangan diubah manual.
+   * Managed automatically by the SSO flow. Do not edit manually.
    */
   ssoManaged?: boolean | null;
   tenants?:
@@ -246,18 +246,9 @@ export interface User {
         tenant: string | Tenant;
         tenantRole?: ('owner' | 'branch_manager' | 'member') | null;
         /**
-         * Wajib tepat satu untuk pengelola cabang. Kosong untuk pengelola utama.
+         * Exactly one is required for a branch manager. Leave empty for a main manager.
          */
         branch?: (string | null) | Branch;
-        webServiceRole?: ('none' | 'editor') | null;
-        /**
-         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
-         */
-        webServiceScope?: ('tenant' | 'branch') | null;
-        /**
-         * Wajib diisi bila cakupan layanan = cabang tertentu.
-         */
-        webServiceBranch?: (string | null) | Branch;
         legalServiceRole?:
           | (
               | 'none'
@@ -275,22 +266,13 @@ export interface User {
             )
           | null;
         /**
-         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
+         * Granted by a main manager = all branches. Granted by a branch manager = that branch only.
          */
         legalServiceScope?: ('tenant' | 'branch') | null;
         /**
-         * Wajib diisi bila cakupan layanan = cabang tertentu.
+         * Required when the service scope is a specific branch.
          */
         legalServiceBranch?: (string | null) | Branch;
-        catalogServiceRole?: ('none' | 'marketing') | null;
-        /**
-         * Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.
-         */
-        catalogServiceScope?: ('tenant' | 'branch') | null;
-        /**
-         * Wajib diisi bila cakupan layanan = cabang tertentu.
-         */
-        catalogServiceBranch?: (string | null) | Branch;
         id?: string | null;
       }[]
     | null;
@@ -330,7 +312,7 @@ export interface Contact {
   address?: string | null;
   picName?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -355,9 +337,17 @@ export interface Tenant {
    * Hanya boleh ada satu tenant aktif dengan opsi ini. Tenant ini melayani domain utama platform (SERVER_URL).
    */
   isRootPlatform?: boolean | null;
+  /**
+   * Induk organisasi tenant ini. Kosong hanya untuk tenant platform/root. Child tetap memiliki partisi data dan akses sendiri.
+   */
+  parent?: (string | null) | Tenant;
+  /**
+   * Turunan dari field parent; dipakai untuk scope governance.
+   */
+  ancestorIDs?: string[] | null;
   status: 'active' | 'suspended';
   /**
-   * Bentuk entitas dan konteks layanan: platform/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).
+   * Bentuk entitas dan konteks layanan: penyedia SaaS/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).
    */
   workspaceCategory?: ('platform' | 'law-firm' | 'obh-nonprofit' | 'umkm-catalog' | 'company-profile') | null;
   /**
@@ -398,14 +388,6 @@ export interface Tenant {
     logoLight?: (string | null) | Media;
     logoDark?: (string | null) | Media;
     favicon?: (string | null) | Media;
-    /**
-     * Kode HEX, mis. #2563eb.
-     */
-    primaryColor?: string | null;
-    /**
-     * Kode HEX, mis. #f59e0b.
-     */
-    accentColor?: string | null;
     /**
      * Menyembunyikan tanda "Dikelola oleh" di bawah situs dan halaman masuk.
      */
@@ -560,13 +542,13 @@ export interface Tenant {
    */
   favicon?: string | null;
   /**
-   * Isi dengan slug dokumen Themes. Template akan menimpa nilai ini bila opsi overwrite theme dicentang.
+   * Pilih tema yang sudah dibuat di koleksi Themes. Warna, font, dan effect tidak diinput manual di tenant.
    */
-  themePreset?: string | null;
+  themePreset?: (string | null) | Theme;
   /**
-   * Dipakai sebagai fallback tema global bila tenant tidak punya tema. Biasanya diisi di tenant platform/root.
+   * Fallback tema global bila tenant tidak memilih tema. Biasanya diisi di tenant platform/root.
    */
-  defaultThemePreset?: string | null;
+  defaultThemePreset?: (string | null) | Theme;
   seo?: {
     title?: string | null;
     description?: string | null;
@@ -584,7 +566,7 @@ export interface Media {
   tenant?: (string | null) | Tenant;
   alt: string;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   _objectKey?: string | null;
@@ -635,7 +617,7 @@ export interface Media {
   };
 }
 /**
- * Cabang/kantor tenant (mis. Kantor Pusat dan cabang wilayah).
+ * Tenant branches/offices (for example, the head office and regional branches).
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "branches".
@@ -645,14 +627,14 @@ export interface Branch {
   tenant?: (string | null) | Tenant;
   name: string;
   /**
-   * Opsional; untuk identifikasi internal.
+   * Optional; for internal identification.
    */
   slug?: string | null;
   address?: string | null;
   city?: string | null;
   phone?: string | null;
   /**
-   * Blok jaringan cabang publik hanya menampilkan cabang yang ditandai ini.
+   * The public catalog block only displays products marked as public.
    */
   showOnWebsite?: boolean | null;
   isMainBranch?: boolean | null;
@@ -681,7 +663,7 @@ export interface Page {
    */
   layoutMode?: ('inherit' | 'canvas' | 'bare') | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   canvasBlocks?:
@@ -1965,7 +1947,7 @@ export interface Theme {
   createdAt: string;
 }
 /**
- * Kategori untuk katalog produk UMKM.
+ * Categories for the UMKM product catalog.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "product-categories".
@@ -1977,7 +1959,7 @@ export interface ProductCategory {
   slug: string;
   image?: (string | null) | Media;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -2092,7 +2074,7 @@ export interface Member {
       }[]
     | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   meta?: {
@@ -2130,7 +2112,7 @@ export interface Post {
    */
   author?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   /**
@@ -2199,7 +2181,7 @@ export interface Redirect {
    */
   note?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -2295,10 +2277,9 @@ export interface ServiceGrant {
   user: string | User;
   tenant: string | Tenant;
   membership: string | TenantMembership;
-  module: 'web-builder' | 'legal-cases' | 'ecommerce-catalog';
+  module: 'legal-cases';
   role:
     | 'none'
-    | 'editor'
     | 'managing_partner'
     | 'senior_associate'
     | 'associate'
@@ -2309,8 +2290,7 @@ export interface ServiceGrant {
     | 'pengacara_publik'
     | 'bendahara'
     | 'administrasi'
-    | 'internship'
-    | 'marketing';
+    | 'internship';
   scope: 'tenant' | 'branch';
   branch?: (string | null) | Branch;
   status: 'active' | 'inactive';
@@ -3716,7 +3696,7 @@ export interface Event {
    */
   slug?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   dateStart: string;
@@ -3855,7 +3835,7 @@ export interface Guest {
    */
   disabled?: boolean | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   rsvpStatus?: ('pending' | 'attending' | 'not_attending') | null;
@@ -3916,7 +3896,7 @@ export interface Matter {
       }[]
     | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -3941,7 +3921,7 @@ export interface Activity {
   billingStatus?: ('unbilled' | 'invoiced' | 'paid') | null;
   appliedRate?: number | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -3963,7 +3943,7 @@ export interface Docket {
   reminderSent?: boolean | null;
   notes?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -3984,7 +3964,7 @@ export interface LegalDocument {
   uploadedBy?: (string | null) | User;
   notes?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   _objectKey?: string | null;
@@ -4022,12 +4002,12 @@ export interface Invoice {
   totalAmount?: number | null;
   balanceDue?: number | null;
   /**
-   * Jumlah pembayaran yang diterima; menentukan saldo.
+   * Amount received; determines the outstanding balance.
    */
   amountPaid?: number | null;
   status?: ('draft' | 'sent' | 'partially_paid' | 'paid' | 'overdue' | 'void') | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -4052,7 +4032,7 @@ export interface Expense {
   approvalStatus?: ('submitted' | 'approved' | 'rejected') | null;
   billingStatus?: ('unbilled' | 'invoiced' | 'reimbursed') | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -4074,7 +4054,7 @@ export interface Task {
   priority?: ('low' | 'medium' | 'high' | 'urgent') | null;
   status?: ('todo' | 'in_progress' | 'review' | 'done') | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -4096,14 +4076,34 @@ export interface RetainerTransaction {
   paymentMethod?: ('bank_transfer' | 'virtual_account' | 'cash' | 'invoice_offset') | null;
   notes?: string | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
   createdAt: string;
 }
 /**
- * Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).
+ * Temporary per-matter portal access for clients without a platform account. Single-use link and automatically revoked when the matter is archived.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "legal-portal-grants".
+ */
+export interface LegalPortalGrant {
+  id: string;
+  tenant?: (string | null) | Tenant;
+  matter: string | Matter;
+  contact: string | Contact;
+  tokenHash: string;
+  expiresAt: string;
+  tokenUsedAt?: string | null;
+  revokedAt?: string | null;
+  lastUsedAt?: string | null;
+  issuedBy?: (string | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * UMKM product catalog with prices, variants, stock, and WhatsApp links.
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "products".
@@ -4129,23 +4129,23 @@ export interface Product {
     | null;
   stockStatus: 'in-stock' | 'pre-order' | 'out-of-stock';
   /**
-   * Contoh: 62812xxxxxxx (tanpa +). Dipakai tombol pesan di website.
+   * Example: 62812xxxxxxx (without +). Used by the website message button.
    */
   whatsappNumber?: string | null;
   isFeatured?: boolean | null;
   /**
-   * Blok katalog publik hanya menampilkan produk yang ditandai ini.
+   * The public catalog block only displays products marked as public.
    */
   showOnWebsite?: boolean | null;
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
   createdAt: string;
 }
 /**
- * Lead/pertanyaan dari katalog (opsional, sebelum checkout WhatsApp).
+ * Leads/questions from the catalog (optional, before WhatsApp checkout).
  *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "catalog-inquiries".
@@ -4161,7 +4161,7 @@ export interface CatalogInquiry {
   notes?: string | null;
   status: 'new' | 'contacted' | 'completed';
   /**
-   * Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.
+   * The branch/subdomain that owns this document. Empty = main domain / all branches.
    */
   branch?: (string | null) | Branch;
   updatedAt: string;
@@ -4513,6 +4513,12 @@ export interface PayloadMcpApiKey {
      */
     update?: boolean | null;
   };
+  legalPortalGrants?: {
+    /**
+     * Allow clients to find legal-portal-grants.
+     */
+    find?: boolean | null;
+  };
   productCategories?: {
     /**
      * Allow clients to find product-categories.
@@ -4786,6 +4792,10 @@ export interface PayloadLockedDocument {
         value: string | RetainerTransaction;
       } | null)
     | ({
+        relationTo: 'legal-portal-grants';
+        value: string | LegalPortalGrant;
+      } | null)
+    | ({
         relationTo: 'product-categories';
         value: string | ProductCategory;
       } | null)
@@ -4860,9 +4870,7 @@ export interface PayloadMigration {
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
   role?: T;
-  webServiceRole?: T;
   legalServiceRole?: T;
-  catalogServiceRole?: T;
   hourlyRate?: T;
   phoneNumber?: T;
   clientProfile?: T;
@@ -4873,15 +4881,9 @@ export interface UsersSelect<T extends boolean = true> {
         tenant?: T;
         tenantRole?: T;
         branch?: T;
-        webServiceRole?: T;
-        webServiceScope?: T;
-        webServiceBranch?: T;
         legalServiceRole?: T;
         legalServiceScope?: T;
         legalServiceBranch?: T;
-        catalogServiceRole?: T;
-        catalogServiceScope?: T;
-        catalogServiceBranch?: T;
         id?: T;
       };
   updatedAt?: T;
@@ -4976,6 +4978,8 @@ export interface TenantsSelect<T extends boolean = true> {
   slug?: T;
   type?: T;
   isRootPlatform?: T;
+  parent?: T;
+  ancestorIDs?: T;
   status?: T;
   workspaceCategory?: T;
   entityGroup?: T;
@@ -4997,8 +5001,6 @@ export interface TenantsSelect<T extends boolean = true> {
         logoLight?: T;
         logoDark?: T;
         favicon?: T;
-        primaryColor?: T;
-        accentColor?: T;
         hidePlatformCredit?: T;
       };
   whiteLabel?:
@@ -7771,6 +7773,23 @@ export interface RetainerTransactionsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "legal-portal-grants_select".
+ */
+export interface LegalPortalGrantsSelect<T extends boolean = true> {
+  tenant?: T;
+  matter?: T;
+  contact?: T;
+  tokenHash?: T;
+  expiresAt?: T;
+  tokenUsedAt?: T;
+  revokedAt?: T;
+  lastUsedAt?: T;
+  issuedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "product-categories_select".
  */
 export interface ProductCategoriesSelect<T extends boolean = true> {
@@ -8005,6 +8024,11 @@ export interface PayloadMcpApiKeysSelect<T extends boolean = true> {
         find?: T;
         create?: T;
         update?: T;
+      };
+  legalPortalGrants?:
+    | T
+    | {
+        find?: T;
       };
   productCategories?:
     | T

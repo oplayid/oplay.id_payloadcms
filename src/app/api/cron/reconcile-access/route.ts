@@ -1,7 +1,9 @@
 import config from '@payload-config'
 import { getPayload } from 'payload'
 
+import { normalizeAppLocale } from '@/i18n/locales'
 import { translate } from '@/i18n/messages'
+import { hasCronBearer } from '@/lib/platform/jobAccess'
 
 /**
  * GET /api/cron/reconcile-access
@@ -10,11 +12,9 @@ import { translate } from '@/i18n/messages'
  * pemberian layanan yang kanonik. Tidak menulis mirror langsung dari route.
  */
 export async function GET(request: Request): Promise<Response> {
-  const cronSecret = process.env.CRON_SECRET
-  const authorization = request.headers.get('authorization') ?? ''
-
-  if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
-    return Response.json({ error: translate('id', 'errors.unauthorized') }, { status: 401 })
+  const locale = normalizeAppLocale(request.headers.get('x-locale'))
+  if (!hasCronBearer(request)) {
+    return Response.json({ error: translate(locale, 'errors.unauthorized') }, { status: 401 })
   }
 
   const payload = await getPayload({ config })
@@ -29,9 +29,9 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ queued: true, jobID: job?.id ?? null })
   } catch (error) {
     payload.logger.error({
-      msg: translate('id', 'errors.reconcileJobFailed'),
+      msg: translate(locale, 'errors.reconcileJobFailed'),
       err: error instanceof Error ? error.message : String(error),
     })
-    return Response.json({ error: translate('id', 'errors.reconcileJobFailed') }, { status: 500 })
+    return Response.json({ error: translate(locale, 'errors.reconcileJobFailed') }, { status: 500 })
   }
 }

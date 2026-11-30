@@ -1,20 +1,21 @@
 // src/collections/Tenants.ts
 import { adminGroupLabel } from '@/i18n/adminGroups'
-import { APIError, type CollectionConfig } from 'payload'
+import { localizedLabel, type MessageKey } from '@/i18n/messages'
+import {
+  APIError,
+  type Access,
+  type CollectionConfig,
+  type FieldAccess,
+  type PayloadRequest,
+} from 'payload'
 import {
   isSuperAdmin,
   superAdminFieldOnly,
-  tenantScopeForUser,
   userHasTenantAccess,
 } from '@/access'
-import {
-  isRequestTenantOwner,
-  LEGAL_ORGANIZATION_LABELS,
-  LEGAL_ORGANIZATION_TYPES,
-  SERVICE_MODULE_LABELS,
-  SERVICE_MODULES,
-} from '@/access/legal/roles'
+import { LEGAL_ORGANIZATION_TYPES, SERVICE_MODULES } from '@/access/legal/roles'
 import type { User } from '@/payload-types'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { isPlatformSubdomain } from '@/lib/webbuilder/urls'
 import { emitServiceEvent } from '@/platform/events'
 import {
@@ -29,6 +30,16 @@ import { applyTemplateToTenant } from '@/lib/webbuilder/applyTemplate'
 import { withTransaction } from '@/lib/webbuilder/transactions'
 import { DEFAULT_ENTITLEMENTS, hasWhiteLabelFeature } from '@/lib/platform/entitlements'
 import { writeAuditLog } from '@/lib/platform/audit'
+import {
+  assertValidTenantParent,
+  getRootPlatformTenantID,
+  getTenantAncestorIDs,
+  getTenantParentID,
+  refreshDescendantAncestors,
+  tenantAncestorIDs,
+  tenantHierarchyReadWhere,
+  userOwnsTenant,
+} from '@/lib/platform/tenantHierarchy'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import {
   RESERVED_SLUGS,
@@ -44,6 +55,55 @@ import {
   normalizeCustomDomain,
 } from '@/lib/webbuilder/tenantIdentity'
 
+/**
+ * Data lama menyimpan slug tema di field relationship Themes. Payload tidak
+ * bisa me-populate nilai tersebut via `id in [...]` karena bukan ObjectId, jadi
+ * nilai tersebut diterjemahkan dulu ke ID dokumen (atau null bila tema sudah
+ * dihapus) sebelum tahap populate berjalan.
+ */
+const MONGO_ID_PATTERN = /^[a-f\d]{24}$/i
+
+async function normalizeThemeReference({
+  value,
+  req,
+}: {
+  value: unknown
+  req?: PayloadRequest
+}): Promise<unknown> {
+  if (value === null || value === undefined || typeof value === 'object') return undefined
+  if (MONGO_ID_PATTERN.test(String(value))) return undefined
+
+  const slug = String(value).trim()
+  if (!slug || !req?.payload) return null
+
+  try {
+    const found = await req.payload.find({
+      collection: 'themes',
+      where: { slug: { equals: slug } } as never,
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })
+    const id = found.docs[0]?.id
+    return id ? String(id) : null
+  } catch {
+    return null
+  }
+}
+
+const TENANT_CATEGORY_LABEL_KEYS: Record<string, MessageKey> = {
+  platform: 'admin.tenantCategories.platform',
+  'law-firm': 'admin.tenantCategories.lawFirm',
+  'obh-nonprofit': 'admin.tenantCategories.legalAid',
+  'umkm-catalog': 'admin.tenantCategories.umkm',
+  'company-profile': 'admin.tenantCategories.companyProfile',
+}
+
+function tenantCategoryLabel(value: string) {
+  return localizedLabel(TENANT_CATEGORY_LABEL_KEYS[value] ?? 'admin.tenantCategories.general')
+}
+
 type CustomDomainEntry = {
   domain?: string | null
   verified?: boolean | null
@@ -52,8 +112,6 @@ type CustomDomainEntry = {
 
 type TenantBrandingData = {
   brandName?: string | null
-  primaryColor?: string | null
-  accentColor?: string | null
   hidePlatformCredit?: boolean | null
 }
 
@@ -64,6 +122,8 @@ type TenantData = {
   type?: 'platform' | 'individual' | 'corporate' | null
   status?: 'active' | 'suspended' | null
   isRootPlatform?: boolean | null
+  parent?: unknown
+  ancestorIDs?: unknown[] | null
   enabledModules?: unknown
   legalOrganizationType?: string | null
   workspaceCategory?: string | null
@@ -74,8 +134,79 @@ type TenantData = {
   codeInjection?: { customCss?: unknown; customJs?: unknown } | null
 }
 
+/**
+ * Pemerbaian struktur hierarki memakai req internal tanpa user: plugin
+ * multi-tenant tetap memvalidasi field tenant walaupun overrideAccess aktif.
+ */
+function internalHierarchyRequest(req: PayloadRequest): PayloadRequest {
+  return {
+    ...req,
+    user: null,
+    payloadAPI: 'local',
+    context: {
+      ...(req.context || {}),
+      skipTenantValidation: true,
+      skipHierarchySync: true,
+      skipAuditLog: true,
+    },
+  } as PayloadRequest
+}
+
+/** Owner dari tenant induk boleh mengelola struktur child, bukan superadmin otomatis. */
+const canGovernTenant: Access = async ({ req, data, id }) => {
+  if (isSuperAdmin(req.user as User | null)) {
+    return impersonationAllowsControlPlane(req.user)
+  }
+  if (!req.user) return false
+
+  if (id) {
+    const doc = (await req.payload.findByID({
+      collection: 'tenants',
+      id: String(id),
+      depth: 0,
+      overrideAccess: true,
+      req,
+    })) as TenantData | null
+    if (!doc) return false
+    if (userOwnsTenant(req.user as User, String(id))) return true
+    return userOwnsTenant(req.user as User, getTenantParentID(doc))
+  }
+
+  const rootID = await getRootPlatformTenantID({ payload: req.payload, req })
+  const requestedParent = getTenantParentID(data as TenantData | undefined)
+
+  // Model utama: klien adalah child langsung root. Owner klien tidak boleh
+  // membuat workspace di bawah tenantnya sendiri.
+  if (requestedParent) {
+    return requestedParent === rootID && userOwnsTenant(req.user as User, rootID)
+  }
+
+  // Tanpa induk eksplisit, tenant baru menjadi child root/platform.
+  return Boolean(rootID && userOwnsTenant(req.user as User, rootID))
+}
+
+const parentFieldAccess: FieldAccess = async ({ req, siblingData }) => {
+  if (isSuperAdmin(req.user as User | null)) {
+    return impersonationAllowsControlPlane(req.user)
+  }
+  if (!req.user) return false
+
+  const rootID = await getRootPlatformTenantID({ payload: req.payload, req })
+  if (!rootID) return false
+
+  // Owner root hanya boleh menulis parent = root. Hook beforeValidate tetap
+  // menjadi penegak akhir untuk payload REST/MCP yang mungkin tidak lewat UI.
+  return (
+    getTenantParentID(siblingData) === rootID && userOwnsTenant(req.user as User, rootID)
+  )
+}
+
 export const Tenants: CollectionConfig = {
   slug: 'tenants',
+  labels: {
+    singular: localizedLabel('dashboard.nav.items.tenants'),
+    plural: localizedLabel('dashboard.nav.items.tenants'),
+  },
   admin: {
     group: adminGroupLabel('webBuilder'),
     useAsTitle: 'name',
@@ -83,22 +214,35 @@ export const Tenants: CollectionConfig = {
   },
   access: {
     // Frontend memakai Local API dengan overrideAccess, jadi publik tidak
-    // membutuhkan akses REST ke daftar tenant.
-    // Non-superadmin hanya boleh melihat/mengubah tenant miliknya sendiri.
-    read: ({ req }) => tenantScopeForUser(req.user as User | null),
-    create: ({ req }) =>
-      isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user),
-    delete: ({ req }) =>
-      isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user),
+    // membutuhkan akses REST ke daftar tenant. Owner tenant induk boleh
+    // melihat metadata child, tetapi ini TIDAK memberi akses dokumen layanan.
+    read: ({ req }) =>
+      tenantHierarchyReadWhere({
+        user: req.user as User | null,
+        payload: req.payload,
+        req,
+      }),
+    create: canGovernTenant,
+    delete: async ({ req, id }) => {
+      if (!isSuperAdmin(req.user as User | null)) return false
+      if (!impersonationAllowsControlPlane(req.user)) return false
+      if (!id) return true
+
+      const doc = (await req.payload.findByID({
+        collection: 'tenants',
+        id: String(id),
+        depth: 0,
+        overrideAccess: true,
+        req,
+      })) as TenantData | null
+      // Root tidak boleh dihapus: child root akan menjadi yatim dan hierarki
+      // kehilangan akar governance.
+      return !isRootTenant(doc)
+    },
     // Branding tenant dikelola owner tenant; superadmin mengelola control plane
     // tanpa harus menjadi anggota tenant. Scope impersonasi terbatas tidak
     // boleh mewarisi owner buatan sesi untuk mengubah tenant.
-    update: ({ req }) => {
-      if (isSuperAdmin(req.user as User | null)) {
-        return impersonationAllowsControlPlane(req.user)
-      }
-      return isRequestTenantOwner(req)
-    },
+    update: canGovernTenant,
   },
   endpoints: [
     {
@@ -164,6 +308,7 @@ export const Tenants: CollectionConfig = {
   hooks: {
     beforeValidate: [
       async ({ data, originalDoc, operation, req, context }) => {
+        if (context?.skipHierarchySync) return data
         if (context?.skipTenantValidation) return data
 
         const next = { ...(data as TenantData) }
@@ -195,6 +340,65 @@ export const Tenants: CollectionConfig = {
             )
           }
         }
+
+        // Hubungan induk/child. Root adalah akar pohon; tenant baru tanpa
+        // induk eksplisit otomatis menjadi child tenant platform.
+        let parentID: string | null
+        // Payload dapat menyuntik `parent: undefined` pada `data` saat field
+        // tidak dikirim klien. Itu bukan penetapan induk eksplisit.
+        if (next.parent !== undefined) {
+          parentID = getTenantParentID(next.parent)
+        } else if (operation === 'create' && !wantsRoot) {
+          parentID = await getRootPlatformTenantID({ payload: req.payload, req })
+        } else {
+          parentID = getTenantParentID(effective.parent)
+        }
+
+        if (wantsRoot) parentID = null
+        next.parent = parentID
+        effective.parent = parentID
+
+        if (!context?.skipTenantValidation) {
+          await assertValidTenantParent({
+            payload: req.payload,
+            tenantID: originalDoc?.id ? String(originalDoc.id) : null,
+            parentID,
+            isRoot: wantsRoot,
+            req,
+          })
+        }
+
+        // Model utama SaaS: root adalah akar dan semua klien menjadi child
+        // langsungnya. Child lama dari data legacy tetap bisa diedit, tetapi
+        // tidak boleh dibuat atau dipindah ke tenant tengah.
+        const rootPlatformID = await getRootPlatformTenantID({ payload: req.payload, req })
+        const parentTouched = next.parent !== undefined
+        if (!wantsRoot && !parentID) {
+          throw new APIError('Tenant non-root wajib memiliki induk tenant platform/root.', 400)
+        }
+        if (
+          !wantsRoot &&
+          (operation === 'create' || parentTouched) &&
+          parentID !== rootPlatformID
+        ) {
+          throw new APIError(
+            'Model SaaS memakai child tenant langsung di bawah tenant platform/root.',
+            400,
+          )
+        }
+
+        const parentLineage = parentID
+          ? [
+              ...(await getTenantAncestorIDs({
+                payload: req.payload,
+                tenantID: parentID,
+                req,
+              })),
+              parentID,
+            ]
+          : []
+        next.ancestorIDs = parentLineage
+        effective.ancestorIDs = parentLineage
 
         // Normalisasi handle. Tenant root memakai domain platform dan tidak
         // memerlukan slug publik, tetapi tetap boleh menyimpan slug internal.
@@ -376,15 +580,6 @@ export const Tenants: CollectionConfig = {
           next.customDomains = domains
         }
 
-        if (next.branding) {
-          for (const key of ['primaryColor', 'accentColor'] as const) {
-            const value = next.branding[key]
-            if (value && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim())) {
-              throw new APIError(`${key} harus berupa kode HEX, misalnya #2563eb.`, 400)
-            }
-          }
-        }
-
         // Fitur white-label tunduk pada entitlement yang dikunci superadmin.
         if (
           Array.isArray(next.customDomains) &&
@@ -465,7 +660,7 @@ export const Tenants: CollectionConfig = {
     afterChange: [
       async ({ doc, operation, previousDoc, req }) => {
         if (req.context?.skipAuditLog !== true) {
-          const sensitiveKeys = ['enabledModules', 'legalOrganizationType', 'customDomains', 'branding', 'whiteLabel', 'entitlements', 'codeInjection'] as const
+          const sensitiveKeys = ['parent', 'ancestorIDs', 'enabledModules', 'legalOrganizationType', 'customDomains', 'branding', 'whiteLabel', 'entitlements', 'codeInjection'] as const
           const changed = sensitiveKeys.some((key) =>
             JSON.stringify((previousDoc as Record<string, unknown> | undefined)?.[key] ?? null) !==
             JSON.stringify((doc as Record<string, unknown>)[key] ?? null),
@@ -493,6 +688,14 @@ export const Tenants: CollectionConfig = {
           const tenantId = (doc as { id?: string }).id
           if (tenantId) {
             try {
+              // Validasi field plugin multi-tenant tetap berjalan walaupun
+              // overrideAccess aktif. Permintaan internal harus benar-benar
+              // tanpa user agar tenant baru tidak ditolak.
+              const internalReq = {
+                ...req,
+                user: null,
+                payloadAPI: 'local' as const,
+              } as typeof req
               const existing = await req.payload.find({
                 collection: 'branches',
                 where: {
@@ -501,7 +704,7 @@ export const Tenants: CollectionConfig = {
                 limit: 1,
                 depth: 0,
                 overrideAccess: true,
-                req,
+                req: internalReq,
               })
               if (existing.docs.length === 0) {
                 await req.payload.create({
@@ -513,7 +716,7 @@ export const Tenants: CollectionConfig = {
                     isMainBranch: true,
                   } as never,
                   overrideAccess: true,
-                  req,
+                  req: internalReq,
                 })
                 await emitServiceEvent('shared.branch.changed')
               }
@@ -524,6 +727,21 @@ export const Tenants: CollectionConfig = {
             }
           }
         }
+
+        if (!req.context?.skipHierarchySync) {
+          const previousParentID = getTenantParentID(previousDoc as TenantData | undefined)
+          const nextParentID = getTenantParentID(doc as TenantData)
+          const docID = (doc as { id?: string }).id
+          if (docID && previousParentID !== nextParentID) {
+            await refreshDescendantAncestors({
+              payload: req.payload,
+              parentID: docID,
+              ancestorIDs: tenantAncestorIDs(doc as TenantData),
+              req: internalHierarchyRequest(req),
+            })
+          }
+        }
+
         await emitServiceEvent('shared.tenant.changed')
         try {
           const { revalidatePath } = await import('next/cache')
@@ -534,7 +752,68 @@ export const Tenants: CollectionConfig = {
       },
     ],
     afterDelete: [
-      async ({ id, req }) => {
+      async ({ id, doc, req }) => {
+        const internalReq = internalHierarchyRequest(req)
+        const deleted = (doc || {}) as TenantData
+        const parentID = getTenantParentID(deleted)
+        const grandparentID = parentID
+          ? getTenantParentID(
+              (await req.payload.findByID({
+                collection: 'tenants',
+                id: parentID,
+                depth: 0,
+                overrideAccess: true,
+                req: internalReq,
+              })) as TenantData | null,
+            )
+          : null
+
+        try {
+          const children = await req.payload.find({
+            collection: 'tenants',
+            where: { parent: { equals: String(id) } } as never,
+            limit: 500,
+            depth: 0,
+            pagination: false,
+            overrideAccess: true,
+            req: internalReq,
+          })
+          const ancestorIDs = grandparentID
+            ? [
+                ...(await getTenantAncestorIDs({
+                  payload: req.payload,
+                  tenantID: grandparentID,
+                  req: internalReq,
+                })),
+                grandparentID,
+              ]
+            : []
+          for (const child of children.docs as TenantData[]) {
+            if (!child.id) continue
+            await req.payload.update({
+              collection: 'tenants',
+              id: String(child.id),
+              data: { parent: grandparentID, ancestorIDs } as never,
+              depth: 0,
+              overrideAccess: true,
+              req: internalReq,
+              context: { skipTenantValidation: true, skipHierarchySync: true, skipAuditLog: true },
+            })
+            await refreshDescendantAncestors({
+              payload: req.payload,
+              parentID: String(child.id),
+              ancestorIDs,
+              req: internalReq,
+            })
+          }
+        } catch (error) {
+          req.payload.logger.warn(
+            `Gagal merapikan child tenant setelah penghapusan ${id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          )
+        }
+
         await emitServiceEvent('shared.tenant.changed')
         try {
           const { revalidatePath } = await import('next/cache')
@@ -564,7 +843,7 @@ export const Tenants: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama ruang kerja / merek',
+      label: localizedFieldLabel('name'),
     },
     {
       name: 'slug',
@@ -621,14 +900,50 @@ export const Tenants: CollectionConfig = {
       },
     },
     {
+      name: 'parent',
+      type: 'relationship',
+      relationTo: 'tenants',
+      label: 'Tenant induk',
+      access: {
+        create: parentFieldAccess,
+        update: parentFieldAccess,
+      },
+      filterOptions: async ({ req }) => {
+        if (!req) return { id: { in: [] } }
+        const rootID = await getRootPlatformTenantID({ payload: req.payload, req })
+        return rootID ? ({ id: { equals: rootID } } as never) : ({ id: { in: [] } } as never)
+      },
+      admin: {
+        position: 'sidebar',
+        description:
+          'Induk organisasi tenant ini. Kosong hanya untuk tenant platform/root. Child tetap memiliki partisi data dan akses sendiri.',
+      },
+    },
+    {
+      name: 'ancestorIDs',
+      type: 'text',
+      hasMany: true,
+      index: true,
+      hidden: true,
+      label: 'Rantai tenant induk',
+      access: {
+        create: () => false,
+        update: () => false,
+      },
+      admin: {
+        readOnly: true,
+        description: 'Turunan dari field parent; dipakai untuk scope governance.',
+      },
+    },
+    {
       name: 'status',
       type: 'select',
       required: true,
       defaultValue: 'active',
       index: true,
       options: [
-        { label: 'Aktif', value: 'active' },
-        { label: 'Ditangguhkan', value: 'suspended' },
+        { label: localizedLabel('common.active'), value: 'active' },
+        { label: localizedLabel('common.suspended'), value: 'suspended' },
       ],
       access: {
         create: superAdminFieldOnly,
@@ -643,11 +958,11 @@ export const Tenants: CollectionConfig = {
       type: 'select',
       defaultValue: 'company-profile',
       label: 'Kategori ruang kerja',
-      options: TENANT_CATEGORIES.map(({ label, value }) => ({ label, value })),
+      options: TENANT_CATEGORIES.map(({ value }) => ({ label: tenantCategoryLabel(value), value })),
       admin: {
         position: 'sidebar',
         description:
-          'Bentuk entitas dan konteks layanan: platform/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).',
+          'Bentuk entitas dan konteks layanan: penyedia SaaS/internal, badan hukum (firma/LBH-OBH), atau badan usaha (UMKM/CV/PT).',
       },
     },
     {
@@ -675,7 +990,7 @@ export const Tenants: CollectionConfig = {
       defaultValue: ['web-builder'],
       label: 'Modul Aktif',
       options: SERVICE_MODULES.map((value) => ({
-        label: SERVICE_MODULE_LABELS[value],
+        label: localizedFieldLabel(value),
         value,
       })),
       admin: {
@@ -691,7 +1006,7 @@ export const Tenants: CollectionConfig = {
       type: 'select',
       label: 'Kategori organisasi hukum',
       options: LEGAL_ORGANIZATION_TYPES.map((value) => ({
-        label: LEGAL_ORGANIZATION_LABELS[value],
+        label: localizedFieldLabel(value),
         value,
       })),
       access: {
@@ -796,18 +1111,6 @@ export const Tenants: CollectionConfig = {
           type: 'upload',
           relationTo: 'media',
           label: 'Favicon',
-        },
-        {
-          name: 'primaryColor',
-          type: 'text',
-          label: 'Warna Primer',
-          admin: { description: 'Kode HEX, mis. #2563eb.' },
-        },
-        {
-          name: 'accentColor',
-          type: 'text',
-          label: 'Warna Aksen',
-          admin: { description: 'Kode HEX, mis. #f59e0b.' },
         },
         {
           name: 'hidePlatformCredit',
@@ -1026,25 +1329,29 @@ export const Tenants: CollectionConfig = {
     },
     {
       name: 'themePreset',
-      type: 'text',
-      label: 'Tema aktif (slug)',
+      type: 'relationship',
+      relationTo: 'themes',
+      label: 'Tema aktif',
+      hooks: { afterRead: [normalizeThemeReference as never] },
       admin: {
         description:
-          'Isi dengan slug dokumen Themes. Template akan menimpa nilai ini bila opsi overwrite theme dicentang.',
+          'Pilih tema yang sudah dibuat di koleksi Themes. Warna, font, dan effect tidak diinput manual di tenant.',
       },
     },
     {
       name: 'defaultThemePreset',
-      type: 'text',
+      type: 'relationship',
+      relationTo: 'themes',
       label: 'Tema bawaan instansi (ruang kerja platform)',
       access: {
         create: superAdminFieldOnly,
         update: superAdminFieldOnly,
       },
+      hooks: { afterRead: [normalizeThemeReference as never] },
       admin: {
         position: 'sidebar',
         description:
-          'Dipakai sebagai fallback tema global bila tenant tidak punya tema. Biasanya diisi di tenant platform/root.',
+          'Fallback tema global bila tenant tidak memilih tema. Biasanya diisi di tenant platform/root.',
       },
     },
     {

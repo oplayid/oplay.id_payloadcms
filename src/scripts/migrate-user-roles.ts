@@ -5,13 +5,12 @@
  * - `users.tenants[].tenantRole`: `owner` (manager utama/domain utama),
  *   `branch_manager` (manager cabang/subdomain), atau `member`. Alias legacy
  *   `manager` dipetakan ke `branch_manager`.
- * - Role Web Builder lama dipetakan ke `editor`, E-Commerce ke `marketing`.
- *   Legal mempertahankan role staf yang sudah ada; tenant Legal lama diberi
- *   kategori organisasi dari `workspaceCategory` (default `lawfirm`).
+ * - Web Builder dan E-Commerce tidak punya peran staf: aksesnya turunan dari
+ *   `tenantRole` owner/branch_manager. Legal mempertahankan role staf yang sudah
+ *   ada; tenant Legal lama diberi kategori organisasi dari `workspaceCategory`
+ *   (default `lawfirm`).
  * - Role layanan padanan manager tidak ditulis ulang pada baris staf. Role itu
  *   otomatis melekat pada baris owner/branch_manager agar tidak tumpang tindih.
- * - Grant manager utama/superadmin berscope tenant; grant manager cabang
- *   berscope cabang dan diisi dari `branch`/`branches` baris tenant.
  *
  * Jalankan sekali setelah deploy:
  *   pnpm migrate:user-roles
@@ -25,8 +24,8 @@ import {
   isManagerAssignableServiceRole,
   legacyTenantRole,
   normalizeLegalOrganizationType,
+  GRANTABLE_SERVICE_MODULES,
   SERVICE_BRANCH_FIELDS,
-  SERVICE_MODULES,
   SERVICE_ROLE_FIELDS,
   SERVICE_ROLE_VALUES,
   SERVICE_SCOPE_FIELDS,
@@ -40,15 +39,9 @@ type TenantRow = {
   tenantRole?: string | null
   branch?: unknown
   branches?: unknown
-  webServiceRole?: string | null
   legalServiceRole?: string | null
-  catalogServiceRole?: string | null
-  webServiceScope?: string | null
   legalServiceScope?: string | null
-  catalogServiceScope?: string | null
-  webServiceBranch?: unknown
   legalServiceBranch?: unknown
-  catalogServiceBranch?: unknown
   id?: string | null
 }
 
@@ -57,9 +50,7 @@ type LegacyUser = {
   email?: string
   role?: string
   tenants?: TenantRow[] | null
-  webServiceRole?: string | null
   legalServiceRole?: string | null
-  catalogServiceRole?: string | null
 }
 
 function tenantID(entry: TenantRow): string | null {
@@ -197,7 +188,7 @@ async function main() {
       const branchID = tenantBranchID(next)
       const isBranchScoped = assignedRole === 'branch_manager'
 
-      for (const service of SERVICE_MODULES) {
+      for (const service of GRANTABLE_SERVICE_MODULES) {
         const roleField = SERVICE_ROLE_FIELDS[service]
         const roleValue =
           typeof next[roleField] === 'string' && next[roleField] !== ''

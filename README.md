@@ -1,6 +1,9 @@
 # OPLAY.ID
 
-Platform website builder multi-tenant di atas Payload CMS 3 + Next.js 16.
+Aplikasi SaaS website builder multi-tenant di atas Payload CMS 3 + Next.js 16.
+Istilah SaaS menggantikan PaaS untuk positioning produk. Nilai tersimpan seperti
+`workspaceCategory: 'platform'` sengaja tidak diubah agar data produksi tetap
+kompatibel.
 Satu tenant = satu situs. Setiap tenant otomatis mendapat subdomain platform,
 boleh tetap diakses lewat subpath, dan dapat menambahkan custom domain klien
 yang terverifikasi. Branding tenant dipakai lintas situs publik, login, dan
@@ -14,6 +17,9 @@ dashboard (white-label).
 | Subpath tenant | `oplay.id/faishal`, `oplay.id/faishal/profil/_detail` | `/<slug>` + halaman nested tenant |
 | Subdomain tenant | `faishal.oplay.id`, `faishal.oplay.id/profil/_detail` | Subdomain default dari `slug` |
 | Custom domain | `ylbhsikap.or.id`, `ylbhsikap.or.id/profil/_detail` | `customDomains[]` dengan `verified: true` |
+| Dashboard universal | `oplay.id/dashboard`, `faishal.oplay.id/dashboard` | Operasional Legal + E-Commerce, butuh sesi/RBAC |
+| Katalog publik E-Commerce | `faishal.oplay.id/ecommerce` | Proyeksi publik, detail via `?product=<slug>` |
+| Portal klien Legal | `faishal.oplay.id/portal` | Private/token-based, bukan halaman publik |
 
 Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `parent`
 (nested docs) dan tetap relatif terhadap tenant, bukan terhadap host.
@@ -38,8 +44,10 @@ Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `paren
   `type` (`platform|individual|corporate`), `status`, `isRootPlatform`,
   `customDomains[]` (`domain`, `verified`, `isPrimary`), `enabledModules`
   (`web-builder`, `legal-cases`, `ecommerce-catalog`; default `['web-builder']`),
-  `branding` (`brandName`, `logoLight`, `logoDark`, `favicon`, `primaryColor`,
-  `accentColor`, `hidePlatformCredit`), dan SEO. Untuk tenant dengan modul
+  `branding` (`brandName`, `logoLight`, `logoDark`, `favicon`,
+  `hidePlatformCredit`), `themePreset` (relasi ke `themes`), dan SEO. Warna,
+  font, dan effect hanya didefinisikan di koleksi `themes`; tenant memilih tema,
+  bukan menginput warna manual. Untuk tenant dengan modul
   `legal-cases`, `legalOrganizationType` wajib diisi (`lawfirm` atau
   `legal-aid` untuk LBH/OBH) sebelum role utama Legal diberikan. Kategori
   `law-firm`/`obh-nonprofit` mengisinya otomatis dan menolak nilai yang
@@ -55,9 +63,8 @@ Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `paren
   mendapat kewenangan dari keanggotaan tenant. Role tenant dan role layanan
   disimpan sebagai row field plugin multi-tenant pada `users.tenants[]`:
   `tenantRole` (`owner|branch_manager|member`, `manager` sebagai alias legacy),
-  `branch` (wajib satu untuk `branch_manager`), serta `webServiceRole`
-  (`none|editor`), `legalServiceRole`, dan `catalogServiceRole`
-  (`none|marketing`). `none` berarti tanpa akses. Opsi `legalServiceRole`
+  `branch` (wajib satu untuk `branch_manager`), serta `legalServiceRole` untuk
+  staf Legal. `none` berarti tanpa akses. Opsi `legalServiceRole`
   mengikuti `legalOrganizationType`: `lawfirm` memakai
   `none|managing_partner|senior_associate|associate|paralegal|finance|viewer|internship`,
   sedangkan `legal-aid` memakai
@@ -67,19 +74,23 @@ Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `paren
   sama di kedua kategori. `administrasi` hanya ada di LBH/OBH, melihat seluruh
   klien/perkara dan hanya mengubah penugasan klien/tim. `internship` ada di
   kedua kategori dengan akses baca seluruh agenda persidangan.
-  Setiap grant layanan juga punya `webServiceScope` / `legalServiceScope` /
-  `catalogServiceScope` (`tenant|branch`) dan field cabang terkait. Grant dari
-  superadmin/owner bersifat tenant-wide; grant dari branch_manager hanya pada
-  cabangnya. Role padanan manager (`managing_partner`, `direktur`, `editor`,
-  `marketing`) otomatis melekat pada baris `owner`/`branch_manager` dan tidak
+  Grant Legal juga punya `legalServiceScope` (`tenant|branch`) dan field cabang
+  terkait. Grant dari superadmin/owner bersifat tenant-wide; grant dari
+  branch_manager hanya pada cabangnya. Role padanan manager (`managing_partner`,
+  `direktur`) otomatis melekat pada baris `owner`/`branch_manager` dan tidak
   boleh ditulis ulang sebagai role staf. Satu tenant hanya boleh memiliki satu
   role aktif per layanan, walaupun dibagi ke beberapa baris cabang.
-  Superadmin adalah puncak: hanya ia boleh menetapkan `owner`, mengaktifkan
-  modul, memilih kategori organisasi Legal, membuat akun owner, dan berpindah
-  tenant. Owner membuat branch_manager/member; branch_manager hanya membuat
-  member di cabangnya. Role platform hanya bisa ditulis superadmin. Field lama
-  di level user tetap dibaca sebagai fallback sampai
-  `pnpm migrate:user-roles` dijalankan.
+  **Web Builder dan E-Commerce tidak punya peran staf/field grant.** Akses
+  keduanya langsung melekat pada `tenantRole`: `owner` mengelola seluruh tenant,
+  `branch_manager` hanya cabangnya, sedangkan `member` tidak mendapat akses
+  operasional. `enabledModules` tetap menentukan modul mana yang tampil dan
+  bisa dipakai. Superadmin tidak otomatis menjadi pengelola tenant: ia tetap
+  memerlukan keanggotaan `owner`/`branch_manager` (atau sesi impersonasi) untuk
+  mengelola Web/Katalog di tenant tersebut. Superadmin adalah puncak: hanya ia
+  boleh menetapkan `owner`, mengaktifkan modul, memilih kategori organisasi
+  Legal, membuat akun owner, dan berpindah tenant. Owner membuat
+  branch_manager/member; branch_manager hanya membuat member di cabangnya.
+  Role platform hanya bisa ditulis superadmin.
 - **Media** — file upload, discope per tenant oleh plugin multi-tenant.
 - **Themes** — preset tema (`default-theme`, `cyber-neon`, dll).
 
@@ -94,7 +105,7 @@ ringkasan hanya menampilkan bagian yang diaktifkan pada **tenant aktif**:
 | Legal Management | `legal-cases` | Matters, Contacts, Dockets, Legal Documents, Tasks, Activities; Keuangan: Invoices, Expenses, Retainer Transactions |
 | E-Commerce Katalog | `ecommerce-catalog` | Products, Product Categories, Catalog Inquiries |
 
-Model PaaS-nya tiga lapis: **control plane platform** (superadmin,
+Model SaaS-nya tiga lapis: **control plane platform** (superadmin,
 `audit-logs`, `impersonation-sessions`), **tenant/account**
 (`tenants`, `tenant-memberships`, `service-grants`, `branches`), dan **core
 layanan**. Superadmin terlebih dahulu mengaktifkan satu, dua, atau ketiga
@@ -110,10 +121,27 @@ Sesi dapat dibatasi `scopes` (`platform`, `web-builder`, `legal-cases`,
 bisa diakses. UI-nya ada di `/dashboard/platform/impersonation` (grup **Platform**),
 sedangkan API memakai `POST /api/platform/impersonation`, `DELETE`, dan `GET`;
 cookie `oplay-impersonation` bersifat httpOnly dan tenant aktifnya ikut ditulis
-ke `payload-tenant`. Manager utama
-mengelola akun serta role Web Builder, Legal, dan E-Commerce untuk tenantnya
-sendiri; manager cabang hanya untuk cabangnya. Role tenant `owner` hanya dapat
-diberikan oleh superadmin. Sumber kebenaran wewenang ada di
+ke `payload-tenant`.
+
+Tenant juga membentuk hierarki struktural lewat `tenants.parent`: root/platform
+adalah akar, tenant lain otomatis menjadi child root bila tidak menentukan
+induk, dan `ancestorIDs` adalah turunan yang diperbarui otomatis. Model utamanya
+datar—root dengan klien sebagai child langsung; tenant klien tidak boleh
+membuat tenant tengah, dan root tidak boleh dihapus. Relasi ini hanya untuk
+governance—`workspaceCategory` tetap satu-satunya klasifikasi jenis workspace,
+dan `branches` tetap sub-filter di dalam satu tenant. Owner tenant induk melihat
+daftar child beserta agregat di `/dashboard`, tetapi hierarki **tidak** membuka
+dokumen layanan child; akses penuh tetap memakai
+`tenant-memberships`/`service-grants` atau impersonasi yang diaudit. Induk tidak
+boleh diri sendiri, descendant, atau tenant root; pemindahan induk merawat ulang
+`ancestorIDs` descendant. Manager utama
+mengelola akun, keanggotaan `owner`/`branch_manager`, dan role staf Legal untuk
+tenantnya sendiri; manager cabang hanya untuk cabangnya. Akses Web
+Builder/E-Commerce sudah mengikuti peran pengelola tersebut. Role tenant `owner` hanya dapat
+diberikan oleh superadmin. Pemilik platform adalah `superadmin` + `owner` di
+root; owner klien adalah user internal `member` + `tenantRole: 'owner'`; staf
+klien adalah `member` + grant layanan; klien perkara tidak memerlukan dokumen
+`users`. Sumber kebenaran wewenang ada di
 `tenant-memberships` + `service-grants`. Keduanya memproyeksikan `users.tenants[]`
 secara satu arah untuk `multiTenantPlugin` dan JWT; field tersebut bukan jalur
 tulis langsung dan akan ditolak oleh field access. Proyeksi bisa dibangun ulang
@@ -123,10 +151,11 @@ Karena proyeksi bersifat read-only, field turunannya sengaja tidak memakai
 serta hook koleksi kanonik, sehingga simpanan field pengguna lain tidak pernah
 diblokir oleh validasi proyeksi lama.
 Satu tenant hanya boleh punya satu
-role aktif per layanan. Dropdown role dan server action memakai resolver hierarki
-yang sama: opsi yang lebih tinggi dari wewenang actor, role layanan pada modul
-yang tidak aktif, role legal lintas kategori organisasi, dan role ganda per
-tenant/layanan tidak muncul maupun diterima saat disimpan. Menu,
+role staf Legal aktif. Dropdown role dan server action memakai resolver hierarki
+yang sama: opsi yang lebih tinggi dari wewenang actor, role untuk modul yang
+tidak aktif, role legal lintas kategori organisasi, dan role ganda per tenant
+tidak muncul maupun diterima saat disimpan. Web/Katalog tidak punya role staf
+yang dipilih. Menu,
 rute, dan akses koleksi juga memakai `enabledModules`, sehingga group yang tidak
 aktif tidak bisa dibuka lewat URL langsung atau REST/GraphQL. `finance` /
 `bendahara` hanya melihat/mengubah data keuangan; `viewer` bersifat read-only;
@@ -150,27 +179,62 @@ dashboard memakai `overrideAccess: false`, user yang login, header
 `payload-tenant` sesuai tenant aktif, dan locale (`id`/`en`) yang dipilih di
 header dashboard. Superadmin tanpa keanggotaan/impersonasi tidak otomatis
 mendapat tenant, termasuk di dashboard. REST/GraphQL anonim hanya boleh membaca
-`pages`, `posts`, dan `events` yang sudah `published` pada tenant dengan modul
-Web Builder aktif; `guests`, data Legal, dan katalog tetap tertutup. Detail,
+`pages` dan `posts` yang sudah `published` pada tenant dengan modul Web Builder
+aktif, `members` dan `branches` yang `showOnWebsite: true`, serta `products` yang
+`showOnWebsite: true` bila modul E-Commerce aktif. `events` dan `guests` tidak
+tersedia lewat REST/GraphQL anonim—detail undangan (alamat, kontak, rekening)
+hanya dibuka lewat kunci tamu. Tenant publik untuk pembaca anonim ditentukan
+hanya dari `Host`, bukan header `payload-tenant`; tenant yang tidak bisa
+di-resolve ditolak. Draft dan konten non-publik tidak terbaca; Live Preview juga
+mensyaratkan peran `owner`/`branch_manager` Web Builder pada tenant/cabang tersebut
+(cakupan cabang harus membawa cabang yang sama), bukan sekadar keanggotaan. Data Legal tetap
+tertutup. Detail,
 edit, hapus, dan quick update juga diverifikasi terhadap tenant aktif. Jika host
 dikenal tetapi user bukan anggota tenant itu,
 seluruh query dashboard diblokir dan tidak jatuh ke tenant pertama.
+
+### Akses portal klien tanpa akun platform
+
+Klien yang belum memiliki akun `users` dapat diberi akses sementara **per
+perkara** dari halaman detail `matters` di `/dashboard` lewat tombol **Kirim
+akses portal**. Sistem membuat dokumen `legal-portal-grants` berisi hash token
+(plaintext tidak disimpan), mengirim magic link sekali pakai ke email klien
+yang terdaftar pada perkara, lalu menukarnya menjadi cookie sesi httpOnly
+`oplay-portal-session`. Cookie ini divalidasi ulang ke grant pada setiap request
+dan tidak membuat dokumen `users`.
+
+Status perkara yang boleh mengakses portal adalah semua status **kecuali
+`archived`**. Saat perkara diarsipkan (atau dihapus), hook mencabut seluruh
+grant terkait dan query portal juga menyaring `status != archived`; membuka
+kembali perkara tidak mengaktifkan grant lama. Akses dapat dicabut lebih awal
+lewat tombol **Cabut akses** pada detail perkara. Token email berlaku 7 hari,
+hanya disimpan sebagai hash, klaimnya bersifat atomik (sekali pakai walau ada
+request paralel), dan TTL tidak bisa diperpanjang lewat REST/GraphQL. Peran yang
+dipakai sesi ini adalah `client` sintetis dengan `clientProfile` dan cakupan
+`matterID`; halaman `/portal/matters/[id]` membatasi data ke satu perkara.
+Penerbitan, penukaran, dan pencabutan grant dicatat di `audit-logs`.
+REST/GraphQL **tidak** mengenali cookie portal, jadi klien grant-only bersifat
+fail-closed pada API publik; seluruh permintaan data lewat jalur portal memakai
+wrapper Local API dengan user sintetis. Akun klien lama
+(`users.role = 'client'`) terus didukung berdampingan, tetapi tidak terikat
+grant per perkara.
 
 ## MCP (Model Context Protocol)
 
 Plugin `@payloadcms/plugin-mcp` dipasang versi `3.93.0` (mengikuti versi
 Payload) dan dikonfigurasikan terpusat di `src/plugins/mcp.ts`. Endpoint HTTP
-`POST /api/mcp` melayani klien MCP memakai API key Payload. Ke-28 koleksi proyek
+`POST /api/mcp` melayani klien MCP memakai API key Payload. Ke-29 koleksi proyek
 terdaftar: 24 dapat `find`/`create`/`update`, dua koleksi upload (`media`,
-`legal-documents`) hanya `find`/`update`, dan dua koleksi append-only
-(`audit-logs`, `impersonation-sessions`) hanya `find`. Tool `delete` sengaja
+`legal-documents`) hanya `find`/`update`, dan tiga koleksi append-only
+(`audit-logs`, `impersonation-sessions`, `legal-portal-grants`) hanya `find`.
+Tool `delete` sengaja
 tidak diaktifkan. Akses tetap mengikuti role
 platform, role per layanan, `enabledModules` tenant, hook, dan batasan tenant
 karena tool bawaan memanggil Local API dengan `overrideAccess: false`.
 
 Kunci dibuat oleh user internal untuk dirinya sendiri melalui grup
 **Platform / MCP** di admin (field owner tidak bisa dipindah). Respons `users`
-sudah disanitasi untuk hash, salt, dan token. Setiap kunci juga memiliki
+sudah disanitasi untuk hash, salt, token, dan `tokenHash` grant portal. Setiap kunci juga memiliki
 checkbox capability sendiri, jadi mengaktifkan koleksi di konfigurasi belum
 otomatis memberikannya ke klien.
 
@@ -216,8 +280,9 @@ Gunakan file `.env` (satu sumber untuk development dan production). Variabel uta
 | `R2_PUBLIC_URL` | disarankan untuk produksi | Public origin file R2; juga dipakai build untuk `next/image` remote patterns |
 | `R2_REGION` | tidak | Region bucket S3/R2 bila penyedia memerlukannya |
 | `OIDC_*` | tidak | SSO (jika tidak di-set, SSO non-aktif). `redirect_uri` pusat: `${SERVER_URL}/api/sso/callback` |
-| `NEXT_PUBLIC_OIDC_CLIENT_ID` | tidak | Client ID publik untuk tombol SSO di halaman login |
-| `SSO_ADOPT_EXISTING` | tidak | `true` mengizinkan SSO mengaitkan identitas ke user yang sudah ada; hanya aktifkan bila verifikasi identik sudah dipastikan |
+| `NEXT_PUBLIC_OIDC_CLIENT_ID` | tidak | Fallback client ID untuk SSO; `OIDC_CLIENT_ID` dan nama ini dibaca oleh satu helper yang sama di bootstrap, `/start`, dan `/callback` |
+| `SSO_ADOPT_EXISTING` | tidak | `true` mengizinkan SSO merotasi password user lokal yang sudah ada; tetap memerlukan email terverifikasi dari IdP |
+| `SSO_ADOPT_PRIVILEGED` | tidak | `true` diperlukan bila akun yang diadopsi ber-role `superadmin`; default `false` |
 | `ALLOWED_REDIRECT_HOSTS` | tidak | Daftar host redirect eksternal (kosong = tolak) |
 | `ALLOWED_MAP_EMBED_HOSTS` | tidak | Host iframe peta tambahan |
 | `TRUST_X_FORWARDED_FOR` | tidak | `true` hanya jika proxy tepercaya menimpa header |
@@ -271,7 +336,7 @@ lewat CLI yang punya akses database:
 
 ```bash
 pnpm promote:superadmin --email=admin@example.com
-pnpm assign:paas-owner --email=admin@example.com --tenant=oplay
+pnpm assign:saas-owner --email=admin@example.com --tenant=oplay
 ```
 
 Setelah mengubah model RBAC, jalankan sekali:
@@ -285,21 +350,35 @@ legacy, memetakan tenant Legal lama ke kategori organisasinya, membersihkan role
 padanan manager dari baris staf, serta menyederhanakan role platform lama
 menjadi `member`.
 
-Setelah itu, bangun lapisan PaaS (tanpa billing) dengan:
+Setelah itu, bangun lapisan SaaS (tanpa billing) dengan:
 
 ```bash
-pnpm migrate:paas-schema
+pnpm migrate:saas-schema
 ```
 
 Script ini mengisi `tenants.entitlements` dengan nilai default yang membuka
-fitur lama, lalu membangun `tenant-memberships` dan `service-grants` dari
-`users.tenants[]`. Keduanya aman dijalankan berulang.
+fitur lama, menyusun `tenants.parent`/`ancestorIDs` dengan root platform sebagai
+akar, lalu membangun `tenant-memberships` dan `service-grants` dari
+`users.tenants[]`. Semua langkah aman dijalankan berulang.
 
-Berikan keanggotaan `owner` eksplisit pada tenant normal milik owner PaaS:
+Berikan keanggotaan `owner` eksplisit. Target owner klien adalah user internal
+ber-role `member`; actor penetapnya tetap superadmin (default `BOOTSTRAP_SUPERADMIN_EMAIL`
+atau superadmin pertama, bisa ditentukan dengan `--by`). Akun `client` portal
+ditolak.
 
 ```bash
-pnpm assign:paas-owner --email=owner@example.com --tenant=slug-tenant
+# Owner platform/root: superadmin + owner di root
+pnpm assign:saas-owner --email=admin@example.com --tenant=oplay
+
+# Owner klien: member + owner di child tenant
+pnpm assign:saas-owner --email=owner@klien.example --tenant=klien-a --by=admin@example.com
 ```
+
+Staf klien tetap `member` + `tenantRole member`/`branch_manager`; grant layanan
+hanya untuk Legal, sedangkan Web/Katalog mengikuti peran pengelola. Klien
+perkara tidak dibuat sebagai dokumen `users`. Nama lama
+`migrate:paas-schema` dan `assign:paas-owner` tetap tersedia sebagai alias,
+sehingga perintah lama tidak putus.
 
 Perintah ini idempoten dan tetap menyinkronkan `users.tenants[]`. Tenant root
 platform tetap dipakai untuk branding/domain utama, bukan sebagai pengganti
@@ -327,6 +406,10 @@ pnpm test:e2e
 pnpm build
 ```
 
+`pnpm test:int` berjalan tanpa koneksi database. Satu test integrasi database
+di `api.int.spec.ts` hanya aktif bila `RUN_DB_TESTS=true`, supaya suite tetap
+stabil saat layanan MongoDB tidak tersedia.
+
 `pnpm test:e2e` menyalakan `pnpm dev` otomatis bila belum ada server di
 `http://localhost:3000`. Spesifikasi `platform-rbac.e2e.spec.ts` membuat
 tenant/user fixture sendiri dengan slug dan email unik, lalu membersihkannya
@@ -337,8 +420,8 @@ proses Playwright.
 
 - Build image via CI/Docker menggunakan env build-args yang dibutuhkan (`NEXT_PUBLIC_SERVER_URL`, `R2_PUBLIC_URL` bila dipakai).
 - Set `SERVER_URL` dan `NEXT_PUBLIC_SERVER_URL` ke origin root platform yang sama, `EMAIL_DRIVER=smtp`, dan seluruh kredensial SMTP.
-- Jalankan migrasi/seed script dari environment yang memiliki akses ke DB dan repo sesuai kebutuhan operasi (lihat script di `src/scripts`): `pnpm promote:superadmin --email=...`, `pnpm fix:tenant-indexes`, `pnpm migrate:user-roles`, `pnpm migrate:paas-schema`, lalu `pnpm assign:paas-owner --email=... --tenant=...`. `fix:tenant-indexes` wajib bila database masih memiliki index unik lama pada `customDomains.domain`; tanpa itu tenant baru tanpa custom domain ditolak.
-- Pasang cron dengan `Authorization: Bearer $CRON_SECRET` ke `/api/cron/docket-reminders` dan `/api/cron/reconcile-access`. Tanpa SMTP, job pertama hanya mencatat peringatan dan tidak menandai pengingat sebagai terkirim. Job kedua meng-antrekan pembangunan ulang proyeksi akses pengguna dari `tenant-memberships` + `service-grants`.
+- Jalankan migrasi/seed script dari environment yang memiliki akses ke DB dan repo sesuai kebutuhan operasi (lihat script di `src/scripts`): `pnpm promote:superadmin --email=...`, `pnpm fix:tenant-indexes`, `pnpm migrate:user-roles`, `pnpm migrate:saas-schema`, lalu `pnpm assign:saas-owner --email=... --tenant=...`. `fix:tenant-indexes` wajib bila database masih memiliki index unik lama pada `customDomains.domain`; tanpa itu tenant baru tanpa custom domain ditolak.
+- Pasang cron dengan `Authorization: Bearer $CRON_SECRET` ke `/api/cron/docket-reminders` dan `/api/cron/reconcile-access`. Perbandingan secret memakai `timingSafeEqual`. Tanpa SMTP, job pertama hanya mencatat peringatan dan tidak menandai pengingat sebagai terkirim. Job kedua meng-antrekan pembangunan ulang proyeksi akses pengguna dari `tenant-memberships` + `service-grants`. Endpoint jobs bawaan `/api/payload-jobs/*` juga dibatasi: hanya superadmin di luar impersonasi scoped atau cron dengan secret yang boleh menjalankan, mengantrekan, dan membatalkan job.
 - Cek `/api/health`; pastikan `emailDriver` bernilai `smtp` di produksi.
 - CI menjalankan lint, tsc, integration test, build, dan Playwright (Chromium) dengan `EMAIL_DRIVER=console`.
 
@@ -355,10 +438,10 @@ Build produksi memakai `output: 'standalone'`.
 - Jalankan job operasional dari image `ops`, misalnya:
 
 ```sh
-docker run --rm --env-file .env <ghcr-image:ops-main> pnpm run migrate:paas-schema
+docker run --rm --env-file .env <ghcr-image:ops-main> pnpm run migrate:saas-schema
 ```
 
-Ganti `migrate:paas-schema` dengan script lain yang dibutuhkan (`fix:tenant-indexes`, `migrate:user-roles`, `assign:paas-owner`, `promote:superadmin`, `seed:templates`).
+Ganti `migrate:saas-schema` dengan script lain yang dibutuhkan (`fix:tenant-indexes`, `migrate:user-roles`, `assign:saas-owner`, `promote:superadmin`, `seed:templates`). Nama `migrate:paas-schema` dan `assign:paas-owner` tetap bekerja sebagai alias.
 
 ### Kontrak 3 core
 
@@ -368,12 +451,21 @@ Ganti `migrate:paas-schema` dengan script lain yang dibutuhkan (`fix:tenant-inde
 - `componentRegistryMeta.ts` adalah satu-satunya daftar tipe/varian blok. Peta komponen server dan klien diturunkan dari metadata itu.
 - `react-hooks/set-state-in-effect` dan `react-hooks/exhaustive-deps` adalah error, jadi pola hook berisiko tidak boleh masuk lagi.
 
+#### Pemisahan permukaan layanan
+
+- **Legal bersifat 100% private.** Satu-satunya antarmuka operasional adalah `/dashboard`. Portal klien di `/portal` juga private/token-based. Jangan membuat `/laporan`, namespace `legal.public.*`, `src/components/legal/public/**`, atau `src/lib/legal/publicViews.ts`. Blok Web Builder yang sudah ada tidak diubah dalam kontrak ini.
+- **E-Commerce punya dua permukaan.** Pengelolaan tetap di `/dashboard`; proyeksi publik ada di grup `(public-services)` sebagai `/ecommerce`. Detail produk memakai drawer shareable `?product=<slug>` pada halaman yang sama, bukan route bertingkat. Hanya produk `showOnWebsite: true` yang boleh tampil.
+- **Reuse mengikuti lapisan.** `src/components/public/**` berisi komponen generik (shell, header, filter, empty state, badge, pagination, list). `src/lib/public/**` berisi view model dan resolver tenant berbasis Host. Adapter khusus layanan ada di `src/lib/ecommerce/publicViews.ts`; bridge `src/platform/bridges/*` tetap menjadi satu-satunya jalan baca data publik lintas core.
+- Tenant publik selalu diresolusi dari `Host`, bukan cookie/header tenant. Modul `ecommerce-catalog` harus aktif (atau tenant root platform); host tanpa tenant aktif menampilkan pesan "ruang kerja tidak ditemukan", bukan fallback data tenant lain.
+- Fitur Legal baru mengikuti urutan `collection → access → metadata → katalog → helper → hook/endpoint → test` dan tetap masuk `/dashboard`. Guard [`tests/int/i18n-hardcoded.int.spec.ts`](tests/int/i18n-hardcoded.int.spec.ts) menolak route publik Legal, namespace/helper publik Legal, impor Legal dari komponen publik, dan route detail produk bertingkat.
+
 Versi paket sementara adalah `1.0.0-rc.0`. Tag dan GitHub Release `v1.0.0` baru dibuat setelah smoke staging selesai (OIDC nyata, SMTP, R2, custom domain, migrasi, cron, backup/rollback, dan monitoring).
 
 ### Lokalisasi teks
 
 - Field dokumen memakai fitur `localization` bawaan Payload (`id` default, `en`, `fallback: true`) di `src/payload.config.ts`. Tandai field konten dengan `localized: true` hanya bila isinya memang diterjemahkan.
 - Label antarmuka Payload memakai `admin.i18n` dengan `fallbackLanguage: 'id'` dan objek label `{ id, en }` (lihat `src/i18n/adminGroups.ts`).
-- String UI React, pesan email, dan pesan API berada di katalog aplikasi `src/i18n/messages/{id,en}.ts` dengan namespace `common`, `webbuilder`, `legal`, `ecommerce`, `email`, `errors`, dan `admin`.
-- `translate(locale, key, variables)` mengambil teks dari katalog, mengganti variabel `{nama}`, dan selalu jatuh ke `id` untuk locale yang tidak dikenal.
-- `tests/int/i18n.int.spec.ts` memastikan kunci `id` dan `en` selalu identik. Identifier seperti slug, SKU, kode status, nomor perkara, dan ID tenant tidak diterjemahkan.
+- Seluruh string UI React, label/opsi Payload, status, empty state, error, email, aria-label, placeholder, dan konfirmasi berada di satu katalog dengan pintu masuk `src/i18n/catalog.ts`. Isinya dipecah per layanan di `src/i18n/catalog/{common,webbuilder,legal,ecommerce,dashboard,email,errors,admin,roles,portal}.ts`; developer cukup mengubah namespace yang relevan, tanpa menyentuh komponen. File `src/i18n/messages/{id,en}.ts` hanya re-export kompatibilitas.
+- `translate(locale, key, variables)` mengambil teks dari katalog, mengganti variabel `{nama}`, dan selalu jatuh ke `id` untuk locale yang tidak dikenal. `localizedLabel(key)` menghasilkan `{ id, en }` untuk label Payload. Tiap namespace memakai `defineMessages()` dari `src/i18n/catalog/define.ts` sehingga struktur `en` dipaksa identik dengan `id` oleh TypeScript.
+- Dashboard dan portal memakai cookie `oplay-dashboard-locale` (`id`/`en`); resolver server `getServerAppLocale()` memakai cookie bila ada, lalu header `x-locale`. Klien memakai `useAppLocale()`. Cron/email tidak mengunci locale dengan literal `'id'`.
+- `tests/int/i18n.int.spec.ts` memastikan kunci `id` dan `en` identik; `tests/int/i18n-hardcoded.int.spec.ts` memastikan semua kunci yang dipanggil tersedia dan teks yang sudah ada di katalog tidak ditulis ulang di source Legal/E-Commerce. Identifier seperti slug, SKU, kode status, nomor perkara, dan ID tenant tidak diterjemahkan.

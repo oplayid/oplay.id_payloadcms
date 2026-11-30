@@ -13,6 +13,7 @@ import {
   getUserAccessibleBranchIDs,
   getUserServiceRole,
   hasDuplicateServiceAssignments,
+  hasManagerServiceRoleForTenant,
   hasRequestServiceRole,
   hasServiceRoleForTenant,
   getTenantRole,
@@ -51,12 +52,8 @@ function memberWith(entry: Partial<TenantAccessEntry> = {}) {
       {
         tenant: TENANT,
         tenantRole: 'member',
-        webServiceRole: 'none',
-        webServiceScope: 'tenant',
         legalServiceRole: 'none',
         legalServiceScope: 'tenant',
-        catalogServiceRole: 'none',
-        catalogServiceScope: 'tenant',
         ...entry,
       },
     ],
@@ -153,43 +150,54 @@ describe('unified dashboard hierarchy', () => {
   })
 
   it('keeps module gating for tenant roles', () => {
-    const webEditor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
-    const groups = getVisibleNavGroups(['web-builder'], webEditor, TENANT)
+    const tenantOwner = owner()
+    const groups = getVisibleNavGroups(['web-builder'], tenantOwner, TENANT)
 
     expect(groupLabels(groups)).toContain('Web Builder')
     expect(groupLabels(groups)).not.toContain('Legal Management')
     expect(groupLabels(groups)).not.toContain('E-Commerce Katalog')
-    expect(isSlugVisible('pages', ['web-builder'], webEditor, TENANT)).toBe(true)
-    expect(isSlugVisible('pages', ['legal-cases'], webEditor, TENANT)).toBe(false)
+    expect(isSlugVisible('pages', ['web-builder'], tenantOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('pages', ['legal-cases'], tenantOwner, TENANT)).toBe(false)
+
+    // Anggota biasa tidak mendapat menu Web Builder hanya karena modul aktif.
+    expect(groupLabels(getVisibleNavGroups(['web-builder'], memberWith(), TENANT))).not.toContain(
+      'Web Builder',
+    )
   })
 
-  it('uses editor for Web Builder and marketing for E-Commerce only', () => {
-    const editor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
-    expect(canCreate('pages', editor, TENANT)).toBe(true)
-    expect(isSlugVisible('pages', ['web-builder'], editor, TENANT)).toBe(true)
-
-    const marketing = memberWith({ catalogServiceRole: 'marketing', catalogServiceScope: 'tenant' })
-    expect(canCreate('products', marketing, TENANT)).toBe(true)
-    expect(isSlugVisible('catalog-inquiries', ['ecommerce-catalog'], marketing, TENANT)).toBe(true)
-    expect(isSlugVisible('pages', ['web-builder'], marketing, TENANT)).toBe(false)
-
-    // Nilai lama bukan lagi role layanan yang valid.
-    expect(isSlugVisible('pages', ['web-builder'], memberWith({ webServiceRole: 'viewer' }), TENANT)).toBe(false)
-    expect(isSlugVisible('products', ['ecommerce-catalog'], memberWith({ catalogServiceRole: 'manager' }), TENANT)).toBe(false)
-  })
-
-  it('gives owner and branch manager the right automatic service roles', () => {
+  it('gives both managed modules to tenant owners, not to plain members', () => {
     const tenantOwner = owner()
-    expect(getUserServiceRole(tenantOwner, 'web-builder', TENANT)).toBe('editor')
+    expect(canCreate('pages', tenantOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('pages', ['web-builder'], tenantOwner, TENANT)).toBe(true)
+    expect(canCreate('products', tenantOwner, TENANT)).toBe(true)
+    expect(isSlugVisible('catalog-inquiries', ['ecommerce-catalog'], tenantOwner, TENANT)).toBe(true)
+
+    const member = memberWith()
+    expect(canCreate('pages', member, TENANT)).toBe(false)
+    expect(isSlugVisible('pages', ['web-builder'], member, TENANT)).toBe(false)
+    expect(canCreate('products', member, TENANT)).toBe(false)
+    expect(isSlugVisible('products', ['ecommerce-catalog'], member, TENANT)).toBe(false)
+    expect(hasManagerServiceRoleForTenant(member, 'web-builder', TENANT)).toBe(false)
+    expect(hasManagerServiceRoleForTenant(member, 'ecommerce-catalog', TENANT)).toBe(false)
+  })
+
+  it('derives managed-module access from owner and branch-manager membership', () => {
+    const tenantOwner = owner()
+    expect(getUserServiceRole(tenantOwner, 'web-builder', TENANT)).toBe('owner')
     expect(getUserServiceRole(tenantOwner, 'legal-cases', TENANT)).toBe('managing_partner')
-    expect(getUserServiceRole(tenantOwner, 'ecommerce-catalog', TENANT)).toBe('marketing')
+    expect(getUserServiceRole(tenantOwner, 'ecommerce-catalog', TENANT)).toBe('owner')
     expect(getUserAccessibleBranchIDs(tenantOwner, TENANT)).toBeNull()
 
     const manager = branchManager('branch-a')
     expect(isBranchManager(manager, TENANT, 'branch-a')).toBe(true)
     expect(isBranchManager(manager, TENANT, 'branch-b')).toBe(false)
-    expect(getUserServiceRole(manager, 'web-builder', TENANT, 'branch-a')).toBe('editor')
+    expect(getUserServiceRole(manager, 'web-builder', TENANT, 'branch-a')).toBe('branch_manager')
+    expect(getUserServiceRole(manager, 'ecommerce-catalog', TENANT, 'branch-a')).toBe(
+      'branch_manager',
+    )
     expect(getUserServiceRole(manager, 'web-builder', TENANT, 'branch-b')).toBeNull()
+    expect(hasManagerServiceRoleForTenant(manager, 'web-builder', TENANT, 'branch-a')).toBe(true)
+    expect(hasManagerServiceRoleForTenant(manager, 'web-builder', TENANT, 'branch-b')).toBe(false)
     expect(hasServiceRoleForTenant(manager, 'legal-cases', ['managing_partner'], TENANT, 'branch-b')).toBe(false)
     expect(getUserAccessibleBranchIDs(manager, TENANT)).toEqual(['branch-a'])
   })
@@ -206,16 +214,16 @@ describe('unified dashboard hierarchy', () => {
     expect(isSlugVisible('redirects', ['web-builder'], branch, TENANT, 'branch-a')).toBe(false)
     expect(isSlugVisible('tenants', ['web-builder'], branch, TENANT, 'branch-a')).toBe(false)
 
-    const editor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
-    expect(isSlugVisible('redirects', ['web-builder'], editor, TENANT)).toBe(false)
-    expect(isSlugVisible('tenants', ['web-builder'], editor, TENANT)).toBe(false)
+    const member = memberWith()
+    expect(isSlugVisible('redirects', ['web-builder'], member, TENANT)).toBe(false)
+    expect(isSlugVisible('tenants', ['web-builder'], member, TENANT)).toBe(false)
   })
 
   it('restricts user management to superadmin, owner, and branch manager', () => {
-    const pureEditor = memberWith({ webServiceRole: 'editor', webServiceScope: 'tenant' })
-    expect(isSlugVisible('users', [], pureEditor, TENANT)).toBe(false)
-    expect(canCreate('users', pureEditor, TENANT)).toBe(false)
-    expect(itemHrefs(getVisibleNavGroups([], pureEditor, TENANT))).not.toContain(
+    const member = memberWith()
+    expect(isSlugVisible('users', [], member, TENANT)).toBe(false)
+    expect(canCreate('users', member, TENANT)).toBe(false)
+    expect(itemHrefs(getVisibleNavGroups([], member, TENANT))).not.toContain(
       '/dashboard/collections/users',
     )
 
@@ -228,7 +236,7 @@ describe('unified dashboard hierarchy', () => {
     }
   })
 
-  it('enforces the owner/branch-manager grant hierarchy', () => {
+  it('enforces the owner/branch-manager hierarchy', () => {
     const tenantOwner = owner()
     const manager = branchManager('branch-a')
     const superadmin = { role: 'superadmin' }
@@ -237,7 +245,7 @@ describe('unified dashboard hierarchy', () => {
     expect(canSwitchTenant(tenantOwner)).toBe(false)
     expect(canSwitchBranch(tenantOwner, TENANT)).toBe(true)
     expect(canSwitchBranch(manager, TENANT)).toBe(true)
-    expect(canSwitchBranch(memberWith({ webServiceRole: 'editor' }), TENANT)).toBe(false)
+    expect(canSwitchBranch(memberWith(), TENANT)).toBe(false)
 
     expect(canAssignTenantAccess(superadmin, [{ tenant: TENANT, tenantRole: 'owner' }], TENANT)).toBe(true)
 
@@ -251,12 +259,14 @@ describe('unified dashboard hierarchy', () => {
     expect(
       canAssignTenantAccess(
         tenantOwner,
-        [{ tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor' }],
+        [{ tenant: TENANT, tenantRole: 'member', legalServiceRole: 'paralegal', legalServiceScope: 'tenant' }],
         TENANT,
       ),
     ).toBe(true)
     expect(canAssignTenantAccess(tenantOwner, [{ tenant: TENANT, tenantRole: 'owner' }], TENANT)).toBe(false)
 
+    // Web Builder/Katalog tidak punya field peran yang bisa ditulis: wewenangnya
+    // sudah melekat pada `tenantRole` yang ditetapkan di sini.
     expect(
       canAssignTenantAccess(
         manager,
@@ -265,9 +275,9 @@ describe('unified dashboard hierarchy', () => {
             tenant: TENANT,
             tenantRole: 'member',
             branch: 'branch-a',
-            webServiceRole: 'editor',
-            webServiceScope: 'branch',
-            webServiceBranch: 'branch-a',
+            legalServiceRole: 'paralegal',
+            legalServiceScope: 'branch',
+            legalServiceBranch: 'branch-a',
           },
         ],
         TENANT,
@@ -284,7 +294,7 @@ describe('unified dashboard hierarchy', () => {
     expect(
       canAssignTenantAccess(
         manager,
-        [{ tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' }],
+        [{ tenant: TENANT, tenantRole: 'member', legalServiceRole: 'paralegal', legalServiceScope: 'tenant' }],
         TENANT,
       ),
     ).toBe(false)
@@ -328,20 +338,11 @@ describe('unified dashboard hierarchy', () => {
     expect(getUserAccessibleBranchIDs(aggregatedOwner, TENANT)).toBeNull()
   })
 
-  it('reads legacy multi-row grants safely but rejects duplicate new assignments', () => {
+  it('keeps managed-module scopes per branch and rejects duplicate legal grants', () => {
     const user = {
       role: 'member',
       tenants: [
-        {
-          tenant: TENANT,
-          tenantRole: 'member',
-          webServiceRole: 'editor',
-          webServiceScope: 'branch',
-          webServiceBranch: 'branch-a',
-          catalogServiceRole: 'marketing',
-          catalogServiceScope: 'branch',
-          catalogServiceBranch: 'branch-b',
-        },
+        { tenant: TENANT, tenantRole: 'branch_manager', branch: 'branch-a' },
         {
           tenant: TENANT,
           tenantRole: 'member',
@@ -357,39 +358,35 @@ describe('unified dashboard hierarchy', () => {
       ],
     }
 
-    // Batas akses dihitung per modul. Grant legal tenant-wide tidak boleh
-    // mewariskan akses web/ecommerce ke cabang lain.
+    // Kedua modul terkelola mengikuti cabang baris `branch_manager`; grant legal
+    // tenant-wide tidak mewariskan akses ke modul/cabang lain.
     expect(getServiceAccessibleBranchIDs(user, 'web-builder', TENANT)).toEqual(['branch-a'])
-    expect(getServiceAccessibleBranchIDs(user, 'ecommerce-catalog', TENANT)).toEqual(['branch-b'])
+    expect(getServiceAccessibleBranchIDs(user, 'ecommerce-catalog', TENANT)).toEqual(['branch-a'])
     expect(getServiceAccessibleBranchIDs(user, 'legal-cases', TENANT)).toBeNull()
-    // Secara global, tenant-wide legal mencakup semua cabang.
     expect(getUserAccessibleBranchIDs(user, TENANT)).toBeNull()
-    expect(hasServiceRoleForTenant(user, 'web-builder', ['editor'], TENANT, 'branch-a')).toBe(true)
-    expect(hasServiceRoleForTenant(user, 'web-builder', ['editor'], TENANT, 'branch-b')).toBe(false)
-    expect(hasServiceRoleForTenant(user, 'ecommerce-catalog', ['marketing'], TENANT, 'branch-b')).toBe(true)
+    expect(hasManagerServiceRoleForTenant(user, 'web-builder', TENANT, 'branch-a')).toBe(true)
+    expect(hasManagerServiceRoleForTenant(user, 'web-builder', TENANT, 'branch-b')).toBe(false)
+    expect(hasManagerServiceRoleForTenant(user, 'ecommerce-catalog', TENANT, 'branch-a')).toBe(true)
     expect(hasServiceRoleForTenant(user, 'legal-cases', ['finance'], TENANT, 'branch-b')).toBe(true)
     expect(isSlugVisible('pages', ['web-builder'], user, TENANT, 'branch-a')).toBe(true)
-    expect(isSlugVisible('products', ['ecommerce-catalog'], user, TENANT, 'branch-b')).toBe(true)
+    expect(isSlugVisible('pages', ['web-builder'], user, TENANT, 'branch-b')).toBe(false)
+    expect(isSlugVisible('products', ['ecommerce-catalog'], user, TENANT, 'branch-a')).toBe(true)
 
-    // Penulisan baru tidak boleh menggandakan role layanan yang sama.
+    // Penulisan baru tidak boleh menggandakan role layanan Legal yang sama.
     expect(hasDuplicateServiceAssignments(user.tenants)).toBe(true)
     expect(canAssignTenantAccess(owner(), user.tenants, TENANT)).toBe(false)
   })
 
   it('applies branch scope to dashboard queries', () => {
-    const branchEditor = memberWith({
-      webServiceRole: 'editor',
-      webServiceScope: 'branch',
-      webServiceBranch: 'branch-a',
-    })
+    const manager = branchManager('branch-a')
 
-    expect(scopeWhere('pages', undefined, context(null), branchEditor)).toMatchObject({
+    expect(scopeWhere('pages', undefined, context(null), manager)).toMatchObject({
       and: [
         { branch: { equals: 'branch-a' } },
         { tenant: { equals: TENANT } },
       ],
     })
-    expect(scopeWhere('pages', undefined, context('branch-b'), branchEditor)).toEqual({
+    expect(scopeWhere('pages', undefined, context('branch-b'), manager)).toEqual({
       id: { equals: '__oplay_dashboard_blocked__' },
     })
     expect(scopeWhere('pages', undefined, context('branch-b'), owner())).toMatchObject({
@@ -412,11 +409,7 @@ describe('unified dashboard hierarchy', () => {
   })
 
   it('uses the active tenant and branch from request headers', () => {
-    const user = memberWith({
-      webServiceRole: 'editor',
-      webServiceScope: 'branch',
-      webServiceBranch: 'branch-a',
-    })
+    const user = branchManager('branch-a')
     const requestFor = (tenantID: string, branchID?: string) => ({
       user,
       headers: {
@@ -428,10 +421,16 @@ describe('unified dashboard hierarchy', () => {
       },
     })
 
-    expect(hasRequestServiceRole(requestFor(TENANT, 'branch-a'), 'web-builder', 'editor')).toBe(true)
-    expect(hasRequestServiceRole(requestFor(TENANT, 'branch-b'), 'web-builder', 'editor')).toBe(false)
-    expect(hasRequestServiceRole(requestFor(TENANT), 'web-builder', 'editor')).toBe(false)
-    expect(hasRequestServiceRole(requestFor('tenant-other', 'branch-a'), 'web-builder', 'editor')).toBe(false)
+    expect(
+      hasRequestServiceRole(requestFor(TENANT, 'branch-a'), 'web-builder', 'branch_manager'),
+    ).toBe(true)
+    expect(
+      hasRequestServiceRole(requestFor(TENANT, 'branch-b'), 'web-builder', 'branch_manager'),
+    ).toBe(false)
+    expect(hasRequestServiceRole(requestFor(TENANT), 'web-builder', 'branch_manager')).toBe(false)
+    expect(
+      hasRequestServiceRole(requestFor('tenant-other', 'branch-a'), 'web-builder', 'branch_manager'),
+    ).toBe(false)
   })
 
   it('treats LBH/OBH roles as the lawfirm equivalents', () => {
@@ -521,11 +520,11 @@ describe('unified dashboard hierarchy', () => {
     expect(assignableServiceRoles(tenantOwner, 'legal-cases', legalAidTenant)).toContain('pengacara_publik')
     expect(assignableServiceRoles(tenantOwner, 'legal-cases', legalAidTenant)).not.toContain('direktur')
 
-    // Modul yang tidak diaktifkan superadmin tidak punya role selain none.
+    // Modul yang tidak diaktifkan tidak punya role selain none. Web Builder dan
+    // E-Commerce tidak punya peran staf sama sekali, aktif atau tidak.
     expect(assignableServiceRoles(tenantOwner, 'ecommerce-catalog', lawfirmTenant)).toEqual(['none'])
     expect(assignableServiceRoles(tenantOwner, 'web-builder', { enabledModules: ['web-builder'] })).toEqual([
       'none',
-      'editor',
     ])
 
     // Superadmin menentukan modul/kategori, tetapi tetap tidak boleh menulis
@@ -556,8 +555,8 @@ describe('unified dashboard hierarchy', () => {
     ).toBe(false)
     expect(
       canAssignTenantAccess(tenantOwner, [
-        { tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' },
-        { tenant: TENANT, tenantRole: 'member', webServiceRole: 'editor', webServiceScope: 'tenant' },
+        { tenant: TENANT, tenantRole: 'member', legalServiceRole: 'paralegal', legalServiceScope: 'tenant' },
+        { tenant: TENANT, tenantRole: 'member', legalServiceRole: 'paralegal', legalServiceScope: 'tenant' },
       ], TENANT),
     ).toBe(false)
     expect(
@@ -566,9 +565,6 @@ describe('unified dashboard hierarchy', () => {
           tenant: TENANT,
           tenantRole: 'member',
           branch: 'branch-a',
-          webServiceRole: 'editor',
-          webServiceScope: 'branch',
-          webServiceBranch: 'branch-a',
         },
       ], TENANT, 'branch-a'),
     ).toBe(true)
@@ -639,5 +635,54 @@ describe('dashboard derived form fields', () => {
     )
 
     expect(fields.map((field) => field.name)).toEqual(['slug'])
+  })
+
+  it('renders localized Payload labels and descriptions as plain strings', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'phoneNumber',
+            type: 'text',
+            label: { id: 'Nomor Telepon', en: 'Phone Number' },
+          },
+          {
+            name: 'ssoManaged',
+            type: 'checkbox',
+            label: { id: 'Akun dikelola SSO', en: 'SSO-managed account' },
+            admin: {
+              description: {
+                id: 'Dikelola otomatis oleh alur SSO.',
+                en: 'Managed automatically by the SSO flow.',
+              },
+            },
+          },
+        ],
+      },
+      'users',
+    )
+
+    expect(fields[0]?.label).toBe('Nomor Telepon')
+    expect(fields[1]?.label).toBe('Akun Dikelola SSO')
+    expect(fields[1]?.description).toBe('Dikelola otomatis oleh alur SSO.')
+    for (const field of fields) {
+      expect(typeof field.label).toBe('string')
+      expect(['string', 'undefined']).toContain(typeof field.description)
+    }
+  })
+
+  it('does not prefix field names when a dashboard locale is provided', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          { name: 'name', type: 'text' },
+          { name: 'tenants', type: 'array' },
+        ],
+      },
+      'users',
+      { locale: 'id' },
+    )
+
+    expect(fields.map((field) => field.name)).toEqual(['name', 'tenants'])
   })
 })

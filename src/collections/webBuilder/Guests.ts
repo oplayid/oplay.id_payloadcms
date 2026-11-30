@@ -10,6 +10,7 @@ import {
   getRequestBranchID,
   getRequestTenantID,
   getUserServiceGrants,
+  isManagerServiceGrant,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
 import { emitServiceEvent } from '@/platform/events'
@@ -21,24 +22,25 @@ import {
 import { guestImportEndpoint } from '@/endpoints/guestsImport'
 
 /**
- * Data tamu bersifat pribadi. Pembacaan hanya untuk editor Web Builder pada
- * tenant aktif; editor bercabang hanya melihat tamu cabang yang dipilih.
+ * Data tamu bersifat pribadi. Pembacaan hanya untuk pengelola Web Builder pada
+ * tenant aktif; pengelola cabang hanya melihat tamu cabang yang dipilih.
  */
 const guestReadAccess: Access = async ({ req }) => {
   if (!req.user) return false
 
   const tenantID = getRequestTenantID(req)
   const grants = getUserServiceGrants(req.user, 'web-builder', tenantID ?? undefined)
-  const isEditor = (grant: { role?: unknown }) => grant.role === 'editor'
 
-  if (grants.some((grant) => isEditor(grant) && grant.scope === 'tenant')) return true
+  if (grants.some((grant) => isManagerServiceGrant(grant) && grant.scope === 'tenant')) return true
 
   const branchID = getRequestBranchID(req)
   if (
     branchID &&
     grants.some(
       (grant) =>
-        isEditor(grant) && grant.scope === 'branch' && grant.branchID === String(branchID),
+        isManagerServiceGrant(grant) &&
+        grant.scope === 'branch' &&
+        grant.branchID === String(branchID),
     )
   ) {
     return { branch: { equals: String(branchID) } }

@@ -1,5 +1,4 @@
-import { enMessages } from './messages/en'
-import { idMessages } from './messages/id'
+import { enMessages, idMessages } from './catalog'
 
 type AdminGroupKey = keyof typeof idMessages.admin.groups
 

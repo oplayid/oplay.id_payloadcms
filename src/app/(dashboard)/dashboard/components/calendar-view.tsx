@@ -6,6 +6,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useMemo, useState, useTransition } from 'react'
 
 import { Button } from '@/components/ui/Button'
+import { getMessages, translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { badgeTone } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -19,8 +21,6 @@ export type CalendarEvent = {
   type: string
   typeLabel: string
 }
-
-const DAY_NAMES = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
 
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
@@ -36,6 +36,9 @@ export function CalendarView({
   today: string
 }) {
   const router = useRouter()
+  const locale = useAppLocale()
+  const dayNames = getMessages(locale).dashboard.calendar.dayNames
+  const dateLocale = locale === 'en' ? 'en-US' : 'id-ID'
   const pathname = usePathname()
   const [pending, startTransition] = useTransition()
   const [selected, setSelected] = useState(today.slice(0, 10))
@@ -51,9 +54,12 @@ export function CalendarView({
 
     return {
       cells: result,
-      label: new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(first),
+      label: new Intl.DateTimeFormat(dateLocale, {
+        month: 'long',
+        year: 'numeric',
+      }).format(first),
     }
-  }, [month])
+  }, [dateLocale, month])
 
   const byDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {}
@@ -77,10 +83,14 @@ export function CalendarView({
     <div className="space-y-5">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Operasional</p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Kalender Sidang</h2>
+          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+            {translate(locale, 'legal.groups.operations')}
+          </p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">
+            {translate(locale, 'dashboard.nav.items.calendar')}
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Sidang, tenggat hukum, dan rapat dalam satu tampilan kalender.
+            {translate(locale, 'dashboard.calendar.subtitle')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -99,7 +109,7 @@ export function CalendarView({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className={cn('overflow-hidden rounded-xl border border-border bg-white shadow-sm', pending && 'opacity-70')}>
           <div className="grid grid-cols-7 border-b border-border bg-muted/50">
-            {DAY_NAMES.map((name) => (
+            {dayNames.map((name) => (
               <div className="px-2 py-2 text-center text-xs font-semibold text-muted-foreground" key={name}>
                 {name}
               </div>
@@ -137,7 +147,11 @@ export function CalendarView({
                       </p>
                     ))}
                     {dayEvents.length > 2 && (
-                      <p className="px-1.5 text-[10px] font-medium text-blue-600">+{dayEvents.length - 2} lainnya</p>
+                      <p className="px-1.5 text-[10px] font-medium text-blue-600">
+                        {translate(locale, 'dashboard.calendar.moreEvents', {
+                          count: dayEvents.length - 2,
+                        })}
+                      </p>
                     )}
                   </div>
                 </button>
@@ -148,9 +162,11 @@ export function CalendarView({
 
         <div className="space-y-4">
           <div className="rounded-xl border border-border bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Jadwal terpilih</p>
+            <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+              {translate(locale, 'dashboard.calendar.selectedSchedule')}
+            </p>
             <h3 className="mt-1 text-lg font-semibold capitalize">
-              {new Date(`${selected}T00:00:00`).toLocaleDateString('id-ID', {
+              {new Date(`${selected}T00:00:00`).toLocaleDateString(dateLocale, {
                 day: 'numeric',
                 month: 'long',
                 year: 'numeric',
@@ -159,8 +175,10 @@ export function CalendarView({
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
               {selectedEvents.length === 0
-                ? 'Tidak ada acara pada tanggal ini.'
-                : `${selectedEvents.length} acara terjadwal.`}
+                ? translate(locale, 'dashboard.collection.noEvents')
+                : translate(locale, 'dashboard.calendar.eventsScheduled', {
+                    count: selectedEvents.length,
+                  })}
             </p>
           </div>
 
@@ -178,7 +196,7 @@ export function CalendarView({
                   </div>
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
-                    {event.time.slice(11, 16) || 'Waktu belum diatur'}
+                    {event.time.slice(11, 16) || translate(locale, 'dashboard.collection.timeUnset')}
                   </p>
                   {event.matter !== '—' && (
                     <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">

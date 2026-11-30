@@ -6,6 +6,7 @@ import {
   isRequestManagingPartner,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import {
   legalMatterFilterOptions,
@@ -112,13 +113,19 @@ export const Tasks: CollectionConfig = {
     {
       name: 'priority',
       type: 'select',
-      options: ['low', 'medium', 'high', 'urgent'],
+      options: ['low', 'medium', 'high', 'urgent'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'medium',
     },
     {
       name: 'status',
       type: 'select',
-      options: ['todo', 'in_progress', 'review', 'done'],
+      options: ['todo', 'in_progress', 'review', 'done'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'todo',
     },
     branchField,

@@ -2,9 +2,11 @@ import { ArrowLeft, Download, FileText } from 'lucide-react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getClientProfileId } from '@/access/legal/roles'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { translate } from '@/i18n/messages'
 import { getPayloadClient, requireClientUser } from '@/lib/legal/auth'
+import { fieldLabel } from '@/lib/legal/dashboard'
 import {
   formatDateID,
   formatDateTimeID,
@@ -13,6 +15,8 @@ import {
   practiceAreaLabel,
   statusLabel,
 } from '@/lib/legal/formatters'
+import { portalGrantScope } from '@/lib/legal/portalAccessTokens'
+import { getServerAppLocale } from '@/lib/serverLocale'
 
 type Doc = Record<string, any>
 
@@ -37,15 +41,6 @@ function EmptyState({ children }: { children: string }) {
   return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>
 }
 
-const documentCategoryLabels: Record<string, string> = {
-  power_of_attorney: 'Surat Kuasa',
-  pleading: 'Surat Plaidoi',
-  evidence: 'Bukti',
-  court_decision: 'Putusan Pengadilan',
-  contract: 'Kontrak',
-  correspondence: 'Korespondensi',
-}
-
 export default async function MatterDetailPage({
   params,
 }: {
@@ -53,6 +48,7 @@ export default async function MatterDetailPage({
 }) {
   const { id } = await params
   const user = await requireClientUser()
+  const locale = await getServerAppLocale()
   const payload = await getPayloadClient()
   const clientProfileId = relationId(getClientProfileId(user as any))
 
@@ -62,6 +58,7 @@ export default async function MatterDetailPage({
       collection: 'matters',
       depth: 1,
       id,
+      locale,
       overrideAccess: false,
       user,
     })
@@ -69,7 +66,13 @@ export default async function MatterDetailPage({
     notFound()
   }
 
-  if (!matter || !clientProfileId || relationId(matter.client) !== clientProfileId) {
+  const grantScope = portalGrantScope(user)
+  if (
+    !matter ||
+    !clientProfileId ||
+    relationId(matter.client) !== clientProfileId ||
+    (grantScope && grantScope.matterID !== id)
+  ) {
     notFound()
   }
 
@@ -78,6 +81,7 @@ export default async function MatterDetailPage({
       collection: 'dockets',
       depth: 1,
       limit: 50,
+      locale,
       overrideAccess: false,
       sort: 'startDateTime',
       user,
@@ -87,6 +91,7 @@ export default async function MatterDetailPage({
       collection: 'legal-documents',
       depth: 1,
       limit: 50,
+      locale,
       overrideAccess: false,
       sort: '-createdAt',
       user,
@@ -101,6 +106,7 @@ export default async function MatterDetailPage({
       collection: 'invoices',
       depth: 1,
       limit: 50,
+      locale,
       overrideAccess: false,
       sort: '-issueDate',
       user,
@@ -128,18 +134,19 @@ export default async function MatterDetailPage({
           href="/portal"
         >
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          Kembali ke ringkasan
+          {translate(locale, 'portal.matter.back')}
         </Link>
         <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-primary">{text(matter.matterNumber)}</p>
             <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">{text(matter.title)}</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              {matterTypeLabel(matter.matterType)} · {practiceAreaLabel(matter.practiceArea)}
+              {matterTypeLabel(matter.matterType, locale)} ·{' '}
+              {practiceAreaLabel(matter.practiceArea, locale)}
             </p>
           </div>
           <span className="rounded-full bg-secondary px-3 py-1 text-sm font-medium text-secondary-foreground">
-            {statusLabel(matter.status)}
+            {statusLabel(matter.status, locale)}
           </span>
         </div>
       </div>
@@ -147,22 +154,22 @@ export default async function MatterDetailPage({
       {matter.courtDetails && typeof matter.courtDetails === 'object' && (
         <Card>
           <CardHeader>
-            <CardTitle>Rincian perkara</CardTitle>
+            <CardTitle>{translate(locale, 'portal.matter.court.title')}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 text-sm sm:grid-cols-3">
             <div>
-              <p className="text-muted-foreground">Pengadilan</p>
-              <p className="font-medium">{text((matter.courtDetails as Doc).courtName) || '—'}</p>
+              <p className="text-muted-foreground">{translate(locale, 'portal.matter.court.courtName')}</p>
+              <p className="font-medium">{text((matter.courtDetails as Doc).courtName) || translate(locale, 'common.empty')}</p>
             </div>
             <div>
-              <p className="text-muted-foreground">Nomor register</p>
+              <p className="text-muted-foreground">{translate(locale, 'portal.matter.court.caseNumber')}</p>
               <p className="font-medium">
-                {text((matter.courtDetails as Doc).caseRegisterNumber) || '—'}
+                {text((matter.courtDetails as Doc).caseRegisterNumber) || translate(locale, 'common.empty')}
               </p>
             </div>
             <div>
-              <p className="text-muted-foreground">Tahap saat ini</p>
-              <p className="font-medium">{text((matter.courtDetails as Doc).currentStage) || '—'}</p>
+              <p className="text-muted-foreground">{translate(locale, 'portal.matter.court.stage')}</p>
+              <p className="font-medium">{text((matter.courtDetails as Doc).currentStage) || translate(locale, 'common.empty')}</p>
             </div>
           </CardContent>
         </Card>
@@ -170,19 +177,19 @@ export default async function MatterDetailPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Kronologi perkara</CardTitle>
-          <CardDescription>Informasi progres yang dibagikan oleh tim hukum.</CardDescription>
+          <CardTitle>{translate(locale, 'portal.matter.timeline.title')}</CardTitle>
+          <CardDescription>{translate(locale, 'portal.matter.timeline.description')}</CardDescription>
         </CardHeader>
         <CardContent>
           {timeline.length === 0 ? (
-            <EmptyState>Belum ada pembaruan progres yang dapat ditampilkan.</EmptyState>
+            <EmptyState>{translate(locale, 'portal.matter.timeline.empty')}</EmptyState>
           ) : (
             <ol className="space-y-5 border-l border-border pl-5">
               {timeline.map((update, index) => (
                 <li className="relative" key={`${update.date}-${index}`}>
                   <span className="absolute -left-[1.6rem] top-1.5 h-2.5 w-2.5 rounded-full bg-primary" />
                   <p className="text-xs font-medium text-muted-foreground">
-                    {formatDateID(update.date)}
+                    {formatDateID(update.date, locale)}
                   </p>
                   <p className="mt-1 font-medium">{text(update.title)}</p>
                   {text(update.description) && (
@@ -198,18 +205,19 @@ export default async function MatterDetailPage({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Jadwal sidang & tenggat</CardTitle>
+            <CardTitle>{translate(locale, 'portal.matter.dockets.title')}</CardTitle>
           </CardHeader>
           <CardContent>
             {dockets.length === 0 ? (
-              <EmptyState>Belum ada jadwal untuk perkara ini.</EmptyState>
+              <EmptyState>{translate(locale, 'portal.matter.dockets.empty')}</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {dockets.map((docket) => (
                   <li className="py-3 first:pt-0 last:pb-0" key={docket.id}>
                     <p className="font-medium">{text(docket.title)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDateTimeID(docket.startDateTime)} · {statusLabel(docket.eventType)}
+                      {formatDateTimeID(docket.startDateTime, locale)} ·{' '}
+                      {statusLabel(docket.eventType, locale)}
                     </p>
                     {text(docket.location) && (
                       <p className="mt-1 text-xs text-muted-foreground">{text(docket.location)}</p>
@@ -223,12 +231,12 @@ export default async function MatterDetailPage({
 
         <Card>
           <CardHeader>
-            <CardTitle>Dokumen bersama</CardTitle>
-            <CardDescription>Berkas yang dibagikan tim hukum kepada Anda.</CardDescription>
+            <CardTitle>{translate(locale, 'portal.matter.documents.title')}</CardTitle>
+            <CardDescription>{translate(locale, 'portal.matter.documents.description')}</CardDescription>
           </CardHeader>
           <CardContent>
             {documents.length === 0 ? (
-              <EmptyState>Belum ada dokumen yang dibagikan.</EmptyState>
+              <EmptyState>{translate(locale, 'portal.matter.documents.empty')}</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {documents.map((document) => (
@@ -238,11 +246,11 @@ export default async function MatterDetailPage({
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium">
-                        {text(document.filename || document.documentNumber) || 'Dokumen'}
+                        {text(document.filename || document.documentNumber)
+                          || translate(locale, 'portal.matter.documents.fallbackName')}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {documentCategoryLabels[text(document.documentCategory)]
-                          ?? text(document.documentCategory)}
+                        {fieldLabel(text(document.documentCategory), locale)}
                       </p>
                     </div>
                     {text(document.url) && (
@@ -253,7 +261,7 @@ export default async function MatterDetailPage({
                         target="_blank"
                       >
                         <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                        Unduh
+                        {translate(locale, 'portal.matter.documents.download')}
                       </a>
                     )}
                   </li>
@@ -266,12 +274,12 @@ export default async function MatterDetailPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Tagihan perkara</CardTitle>
-          <CardDescription>Tagihan yang sudah diterbitkan (draf tidak ditampilkan).</CardDescription>
+          <CardTitle>{translate(locale, 'portal.matter.invoices.title')}</CardTitle>
+          <CardDescription>{translate(locale, 'portal.matter.invoices.description')}</CardDescription>
         </CardHeader>
         <CardContent>
           {invoices.length === 0 ? (
-            <EmptyState>Belum ada tagihan untuk perkara ini.</EmptyState>
+            <EmptyState>{translate(locale, 'portal.matter.invoices.empty')}</EmptyState>
           ) : (
             <ul className="divide-y divide-border">
               {invoices.map((invoice) => (
@@ -285,13 +293,18 @@ export default async function MatterDetailPage({
                       {text(invoice.invoiceNumber)}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Jatuh tempo {formatDateID(invoice.dueDate)} · {statusLabel(invoice.status)}
+                      {translate(locale, 'portal.matter.invoices.dueLine', {
+                        date: formatDateID(invoice.dueDate, locale),
+                        status: statusLabel(invoice.status, locale),
+                      })}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-medium">{formatIDR(invoice.balanceDue)}</p>
+                    <p className="font-medium">{formatIDR(invoice.balanceDue, locale)}</p>
                     <p className="text-xs text-muted-foreground">
-                      Total {formatIDR(invoice.totalAmount)}
+                      {translate(locale, 'portal.matter.invoices.totalLine', {
+                        amount: formatIDR(invoice.totalAmount, locale),
+                      })}
                     </p>
                   </div>
                 </li>

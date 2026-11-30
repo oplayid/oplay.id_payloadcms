@@ -3,17 +3,20 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { ReactNode } from 'react'
 
+import { canRequestManageMatters } from '@/access/legal/roles'
+import { getMessages, translate } from '@/i18n/messages'
 import { findDashboardDocumentByID } from '@/lib/dashboardCrud'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { badgeTone, fieldLabel, relationLabel } from '@/lib/legal/dashboard'
 import { formatDateID, formatDateTimeID, formatIDR, statusLabel } from '@/lib/legal/formatters'
+import { isPortalGrantActive } from '@/lib/legal/portalGrants'
 import { cn } from '@/lib/legal/utils'
 
 import {
   canDelete,
   canEdit,
-  COLLECTION_META,
   getFormFields,
+  getLocalizedCollectionMeta,
   getUnifiedDashboardContext,
   isSlugVisible,
   resolveSlug,
@@ -45,17 +48,24 @@ function entityId(value: unknown): string | null {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : null
 }
 
-function renderValue(field: any, value: unknown): ReactNode {
-  if (value === null || value === undefined || value === '') return <span className="text-muted-foreground">—</span>
+function renderValue(field: any, value: unknown, locale: string | null | undefined): ReactNode {
+  const messages = getMessages(locale)
+  if (value === null || value === undefined || value === '') {
+    return <span className="text-muted-foreground">{messages.common.empty}</span>
+  }
 
   if (field.type === 'checkbox') {
-    return <span className={value ? 'text-emerald-700' : 'text-muted-foreground'}>{value ? 'Ya' : 'Tidak'}</span>
+    return (
+      <span className={value ? 'text-emerald-700' : 'text-muted-foreground'}>
+        {value ? messages.common.yes : messages.common.no}
+      </span>
+    )
   }
 
   if (field.type === 'select') {
     const text = ['status', 'approvalStatus', 'billingStatus', 'eventType', 'priority'].includes(field.name)
-      ? statusLabel(String(value))
-      : fieldLabel(String(value))
+      ? statusLabel(String(value), locale)
+      : fieldLabel(String(value), locale)
     return (
       <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1', badgeTone(String(value)))}>
         {text}
@@ -64,11 +74,17 @@ function renderValue(field: any, value: unknown): ReactNode {
   }
 
   if (field.type === 'date') {
-    return <span>{isDateField(field.name) ? formatDateTimeID(value as string) : formatDateID(value as string)}</span>
+    return (
+      <span>
+        {isDateField(field.name)
+          ? formatDateTimeID(value as string, locale)
+          : formatDateID(value as string, locale)}
+      </span>
+    )
   }
 
   if (field.type === 'number') {
-    return <span>{MONEY_FIELDS.has(field.name) ? formatIDR(value as number) : String(value)}</span>
+    return <span>{MONEY_FIELDS.has(field.name) ? formatIDR(value as number, locale) : String(value)}</span>
   }
 
   if (field.type === 'relationship') {
@@ -77,7 +93,7 @@ function renderValue(field: any, value: unknown): ReactNode {
       <div className="flex flex-wrap gap-1.5">
         {list.map((entry, index) => {
           const id = entry && typeof entry === 'object' && 'id' in entry ? String((entry as any).id) : String(entry)
-          const label = relationLabel(entry)
+          const label = relationLabel(entry, locale)
           const relationSlug = resolveSlug(String(field.relationTo ?? ''))
           return relationSlug && id ? (
             <Link
@@ -115,7 +131,8 @@ export default async function DocumentDetailPage({ params }: Props) {
   const user = await requireInternalUser()
   const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) notFound()
-  const meta = COLLECTION_META[slug]
+  const messages = getMessages(context.locale)
+  const meta = getLocalizedCollectionMeta(slug, context.locale)
   const listHref = `/dashboard/collections/${slug}`
 
   const [rawDoc, baseFields] = await Promise.all([
@@ -125,14 +142,41 @@ export default async function DocumentDetailPage({ params }: Props) {
       user,
       tenantID: context.tenantID,
       branchID: context.branchID,
+      locale: context.locale,
     }),
   ])
   const doc = (rawDoc ?? {}) as Record<string, any>
   if (!doc.id) notFound()
 
+  let portalAccess: { activeCount: number; canManage: boolean } | undefined
+  if (slug === 'matters' && canRequestManageMatters({ ...context.req, user })) {
+    try {
+      const grants = await payload.find({
+        collection: 'legal-portal-grants' as never,
+        where: { matter: { equals: id }, revokedAt: { exists: false } },
+        limit: 100,
+        depth: 0,
+        locale: context.locale,
+        overrideAccess: false,
+        req: context.req,
+        user,
+      })
+      const activeGrants = grants.docs.filter(
+        (grant: { tokenUsedAt?: string | null }) =>
+          isPortalGrantActive(grant as never) && !grant.tokenUsedAt,
+      )
+      portalAccess = {
+        activeCount: activeGrants.length,
+        canManage: true,
+      }
+    } catch {
+      portalAccess = { activeCount: 0, canManage: true }
+    }
+  }
+
   // Payload's auth email is not part of collection.fields, so surface it explicitly.
   const fields = slug === 'users'
-    ? [{ name: 'email', label: 'Email', type: 'text' }, ...baseFields]
+    ? [{ name: 'email', label: messages.admin.fields.email.label, type: 'text' }, ...baseFields]
     : baseFields
 
   let versions: any[] = []
@@ -163,18 +207,23 @@ export default async function DocumentDetailPage({ params }: Props) {
         <div className="min-w-0">
           <Link className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" href={listHref}>
             <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-            Kembali ke {meta.label.toLowerCase()}
+            {translate(context.locale, 'dashboard.detail.backTo', {
+              name: meta.label.toLowerCase(),
+            })}
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <h2 className="truncate text-2xl font-semibold tracking-tight">{title}</h2>
             {doc.status && (
               <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium ring-1', badgeTone(String(doc.status)))}>
-                {statusLabel(String(doc.status))}
+                {statusLabel(String(doc.status), context.locale)}
               </span>
             )}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {meta.singular} · ID {String(doc.id)}
+            {translate(context.locale, 'dashboard.detail.idLine', {
+              name: meta.singular,
+              id: String(doc.id),
+            })}
           </p>
         </div>
         <DetailActions
@@ -184,6 +233,7 @@ export default async function DocumentDetailPage({ params }: Props) {
           canEdit={canEdit(slug, user, context.tenantID, context.branchID)}
           id={id}
           listHref={listHref}
+          portalAccess={portalAccess}
           slug={slug}
         />
       </section>
@@ -191,22 +241,28 @@ export default async function DocumentDetailPage({ params }: Props) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
           <CardHeader>
-            <CardTitle>Rincian {meta.singular.toLowerCase()}</CardTitle>
-            <CardDescription>Data tersimpan sesuai hak akses akun Anda.</CardDescription>
+            <CardTitle>
+              {translate(context.locale, 'dashboard.detail.title', {
+                name: meta.singular.toLowerCase(),
+              })}
+            </CardTitle>
+            <CardDescription>{messages.dashboard.detail.description}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {fields.map((field) => (
               <div className="space-y-1.5" key={field.name}>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{field.label}</p>
-                <div className="text-sm">{renderValue(field, doc[field.name])}</div>
+                <div className="text-sm">{renderValue(field, doc[field.name], context.locale)}</div>
               </div>
             ))}
             {uploadUrl && (
               <div className="space-y-1.5 sm:col-span-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Berkas</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  {messages.dashboard.detail.file}
+                </p>
                 <a className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline" href={uploadUrl} target="_blank">
                   <Paperclip aria-hidden="true" className="h-3.5 w-3.5" />
-                  Unduh berkas
+                  {messages.dashboard.detail.downloadFile}
                 </a>
               </div>
             )}
@@ -216,25 +272,27 @@ export default async function DocumentDetailPage({ params }: Props) {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Informasi rekaman</CardTitle>
+              <CardTitle className="text-base">{messages.dashboard.detail.recordInfo}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex justify-between gap-3">
-                <span className="text-muted-foreground">Dibuat</span>
-                <span>{formatDateTimeID(doc.createdAt)}</span>
+                <span className="text-muted-foreground">{messages.dashboard.detail.createdAt}</span>
+                <span>{formatDateTimeID(doc.createdAt, context.locale)}</span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-muted-foreground">Diperbarui</span>
-                <span>{formatDateTimeID(doc.updatedAt)}</span>
+                <span className="text-muted-foreground">{messages.dashboard.detail.updatedAt}</span>
+                <span>{formatDateTimeID(doc.updatedAt, context.locale)}</span>
               </div>
               {entityId(doc.matter) && (
                 <div className="flex flex-col gap-1 border-t border-border pt-3">
-                  <span className="text-xs text-muted-foreground">Perkara terkait</span>
+                  <span className="text-xs text-muted-foreground">
+                    {messages.dashboard.detail.relatedMatter}
+                  </span>
                   <Link
                     className="text-sm font-medium text-primary hover:underline"
                     href={`/dashboard/collections/matters/${entityId(doc.matter)}`}
                   >
-                    {relationLabel(doc.matter)}
+                    {relationLabel(doc.matter, context.locale)}
                   </Link>
                 </div>
               )}
@@ -245,15 +303,15 @@ export default async function DocumentDetailPage({ params }: Props) {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <History aria-hidden="true" className="h-4 w-4" />
-                Riwayat perubahan
+                {messages.dashboard.detail.historyTitle}
               </CardTitle>
-              <CardDescription>Lima versi terakhir yang tersimpan.</CardDescription>
+              <CardDescription>{messages.dashboard.detail.historyDescription}</CardDescription>
             </CardHeader>
             <CardContent>
               {versions.length === 0 ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <FileText aria-hidden="true" className="h-4 w-4" />
-                  Belum ada riwayat versi.
+                  {messages.dashboard.detail.noVersions}
                 </div>
               ) : (
                 <ul className="space-y-3">
@@ -261,8 +319,12 @@ export default async function DocumentDetailPage({ params }: Props) {
                     <li className="flex items-start gap-2 text-sm" key={version.id}>
                       <Clock3 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <div>
-                        <p className="font-medium">{formatDateTimeID(version.createdAt)}</p>
-                        <p className="text-xs text-muted-foreground">Versi #{version.version ?? '—'}</p>
+                        <p className="font-medium">{formatDateTimeID(version.createdAt, context.locale)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {translate(context.locale, 'dashboard.detail.versionLine', {
+                            number: version.version ?? messages.common.empty,
+                          })}
+                        </p>
                       </div>
                     </li>
                   ))}

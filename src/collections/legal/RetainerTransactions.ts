@@ -10,7 +10,9 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import { clientPortalRelatedWhere } from '@/lib/legal/portalAccessTokens'
 import { updateRetainerBalance, updateRetainerBalanceAfterDelete } from '@/hooks/legal/updateRetainerBalance'
 import {
   legalClientFilterOptions,
@@ -103,7 +105,7 @@ export const RetainerTransactions: CollectionConfig = {
       }
       const profileId = isClientRole(req) ? clientProfileId(req) : null
       if (profileId) {
-        return { client: { equals: profileId } }
+        return clientPortalRelatedWhere(req.user, { client: { equals: profileId } })
       }
       return false
     },
@@ -128,7 +130,10 @@ export const RetainerTransactions: CollectionConfig = {
     {
       name: 'transactionType',
       type: 'select',
-      options: ['deposit', 'deduction', 'refund'],
+      options: ['deposit', 'deduction', 'refund'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'deposit',
       required: true,
     },
@@ -143,7 +148,10 @@ export const RetainerTransactions: CollectionConfig = {
     {
       name: 'paymentMethod',
       type: 'select',
-      options: ['bank_transfer', 'virtual_account', 'cash', 'invoice_offset'],
+      options: ['bank_transfer', 'virtual_account', 'cash', 'invoice_offset'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     { name: 'notes', type: 'textarea' },
     branchField,

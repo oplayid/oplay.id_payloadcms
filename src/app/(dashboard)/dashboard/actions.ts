@@ -2,6 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 
+import { canRequestManageMatters } from '@/access/legal/roles'
+import { translate } from '@/i18n/messages'
+import { issueLegalPortalGrant, revokePortalGrantsForMatter } from '@/lib/legal/portalGrants'
+
 import {
   coerceFieldValue,
   deleteDashboardDocuments,
@@ -10,6 +14,7 @@ import {
   type ActionResult,
 } from '@/lib/dashboardCrud'
 import { getSessionUser } from '@/lib/legal/auth'
+import { getServerAppLocale } from '@/lib/serverLocale'
 import { formatDateTimeID, statusLabel } from '@/lib/legal/formatters'
 
 import {
@@ -20,6 +25,7 @@ import {
   CONTROL_PLANE_SLUGS,
   DASHBOARD_SLUGS,
   getFormFields,
+  getLocalizedCollectionMeta,
   getUnifiedDashboardContext,
   isSlugVisible,
   moduleForSlug,
@@ -48,6 +54,7 @@ function unavailableModuleMessage(
   slug: UnifiedSlug,
   enabledModules: readonly unknown[],
   user: unknown,
+  locale: unknown,
 ): string | null {
   // Superadmin tetap terikat modul yang ia aktifkan pada tenant aktif.
   // Operator platform tanpa keanggotaan/impersonasi tidak mendapat tenant.
@@ -57,7 +64,7 @@ function unavailableModuleMessage(
   if (slug === 'users' || CONTROL_PLANE_SLUGS.has(slug)) return null
   return normalizeTenantModules(enabledModules).includes(moduleForSlug(slug))
     ? null
-    : 'Modul ini tidak aktif pada workspace yang dipilih.'
+    : translate(locale, 'errors.dashboard.moduleInactive')
 }
 
 export async function saveDocumentAction(
@@ -65,25 +72,26 @@ export async function saveDocumentAction(
   id: string | null,
   values: Record<string, unknown>,
 ): Promise<ActionResult> {
+  const locale = await getServerAppLocale()
   const slug = resolveSlug(slugRaw)
-  if (!slug) return { ok: false, error: 'Koleksi tidak dikenal.' }
+  if (!slug) return { ok: false, error: translate(locale, 'errors.dashboard.unknownCollection') }
 
   const user = await getSessionUser()
   if (!user || user.role === 'client') {
-    return { ok: false, error: 'Sesi Anda tidak memiliki akses.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.noSession') }
   }
   const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
   const allowed = id
     ? canEdit(slug, user, context.tenantID, context.branchID)
     : canCreate(slug, user, context.tenantID, context.branchID)
   if (!allowed) {
-    return { ok: false, error: 'Anda tidak memiliki izin mengubah koleksi ini.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.editDenied') }
   }
 
-  const moduleError = unavailableModuleMessage(slug, enabledModules, user)
+  const moduleError = unavailableModuleMessage(slug, enabledModules, user, locale)
   if (moduleError) return { ok: false, error: moduleError }
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) {
-    return { ok: false, error: 'Koleksi ini tidak tersedia untuk akun Anda.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.collectionUnavailable') }
   }
 
   return saveDashboardDocument({
@@ -99,6 +107,7 @@ export async function saveDocumentAction(
       user,
       tenantID: context.tenantID,
       branchID: context.branchID,
+      locale: context.locale,
     }),
     revalidate: revalidateWorkspace,
   })
@@ -108,22 +117,23 @@ export async function deleteDocumentsAction(
   slugRaw: string,
   ids: string[],
 ): Promise<ActionResult> {
+  const locale = await getServerAppLocale()
   const slug = resolveSlug(slugRaw)
-  if (!slug) return { ok: false, error: 'Koleksi tidak dikenal.' }
+  if (!slug) return { ok: false, error: translate(locale, 'errors.dashboard.unknownCollection') }
 
   const user = await getSessionUser()
   if (!user || user.role === 'client') {
-    return { ok: false, error: 'Sesi Anda tidak memiliki akses.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.noSession') }
   }
   const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
   if (!canDelete(slug, user, context.tenantID, context.branchID)) {
-    return { ok: false, error: 'Anda tidak memiliki izin menghapus koleksi ini.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.deleteDenied') }
   }
 
-  const moduleError = unavailableModuleMessage(slug, enabledModules, user)
+  const moduleError = unavailableModuleMessage(slug, enabledModules, user, locale)
   if (moduleError) return { ok: false, error: moduleError }
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) {
-    return { ok: false, error: 'Koleksi ini tidak tersedia untuk akun Anda.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.collectionUnavailable') }
   }
 
   return deleteDashboardDocuments({
@@ -143,37 +153,39 @@ export async function quickUpdateAction(
   field: string,
   value: unknown,
 ): Promise<ActionResult> {
+  const locale = await getServerAppLocale()
   const slug = resolveSlug(slugRaw)
-  if (!slug) return { ok: false, error: 'Koleksi tidak dikenal.' }
-  if (!QUICK_FIELDS.has(field)) return { ok: false, error: 'Kolom tidak diizinkan.' }
+  if (!slug) return { ok: false, error: translate(locale, 'errors.dashboard.unknownCollection') }
+  if (!QUICK_FIELDS.has(field)) return { ok: false, error: translate(locale, 'errors.dashboard.fieldNotAllowed') }
 
   const user = await getSessionUser()
   if (!user || user.role === 'client') {
-    return { ok: false, error: 'Sesi Anda tidak memiliki akses.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.noSession') }
   }
   const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
   if (!canEdit(slug, user, context.tenantID, context.branchID)) {
-    return { ok: false, error: 'Anda tidak memiliki izin mengubah koleksi ini.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.editDenied') }
   }
-  if (unavailableModuleMessage(slug, enabledModules, user)) {
-    return { ok: false, error: 'Modul ini tidak aktif pada workspace yang dipilih.' }
+  if (unavailableModuleMessage(slug, enabledModules, user, locale)) {
+    return { ok: false, error: translate(locale, 'errors.dashboard.moduleInactive') }
   }
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) {
-    return { ok: false, error: 'Koleksi ini tidak tersedia untuk akun Anda.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.collectionUnavailable') }
   }
   const fields = await getFormFields(slug, payload, {
     id,
     user,
     tenantID: context.tenantID,
     branchID: context.branchID,
+    locale: context.locale,
   })
   const descriptor = fields.find((item) => item.name === field)
   if (!descriptor || descriptor.system) {
-    return { ok: false, error: 'Kolom tidak tersedia pada koleksi ini.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.fieldUnavailable') }
   }
 
   if (context.blocked) {
-    return { ok: false, error: 'Workspace tidak tersedia untuk host ini.' }
+    return { ok: false, error: translate(locale, 'errors.dashboard.workspaceUnavailable') }
   }
 
   try {
@@ -186,7 +198,7 @@ export async function quickUpdateAction(
       depth: 0,
     })
     if (!current) {
-      return { ok: false, error: 'Data tidak ditemukan pada workspace aktif.' }
+      return { ok: false, error: translate(locale, 'errors.dashboard.documentNotFound') }
     }
 
     await payload.update({
@@ -204,7 +216,81 @@ export async function quickUpdateAction(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : 'Operasi gagal.',
+      error: error instanceof Error ? error.message : translate(locale, 'errors.dashboard.operationFailed'),
+    }
+  }
+}
+
+async function portalMatterContext(matterID: string) {
+  const locale = await getServerAppLocale()
+  const denied = (error: string) => ({ ok: false as const, error })
+
+  const user = await getSessionUser()
+  if (!user || user.role === 'client') return denied(translate(locale, 'errors.dashboard.noSession'))
+
+  const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
+  if (!canRequestManageMatters({ ...context.req, user })) {
+    return denied(translate(locale, 'errors.dashboard.portalManageDenied'))
+  }
+  if (unavailableModuleMessage('matters', enabledModules, user, locale)) {
+    return denied(translate(locale, 'errors.dashboard.legalModuleInactive'))
+  }
+  if (!isSlugVisible('matters', enabledModules, user, context.tenantID, context.branchID)) {
+    return denied(translate(locale, 'errors.dashboard.collectionUnavailable'))
+  }
+
+  const matter = await findDashboardDocumentByID({
+    payload,
+    user,
+    context,
+    slug: 'matters',
+    id: matterID,
+    depth: 0,
+  })
+  if (!matter) return denied(translate(locale, 'errors.dashboard.matterNotFoundInWorkspace'))
+
+  return { ok: true as const, payload, context, user, matter }
+}
+
+export async function sendPortalAccessAction(matterID: string): Promise<ActionResult> {
+  const locale = await getServerAppLocale()
+  try {
+    const prepared = await portalMatterContext(matterID)
+    if (!prepared.ok) return { ok: false, error: prepared.error }
+
+    const result = await issueLegalPortalGrant({
+      payload: prepared.payload,
+      req: prepared.context.req,
+      actor: prepared.user,
+      matterID,
+    })
+    await revalidateWorkspace('matters')
+    return { ok: true, id: result.grantID }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : translate(locale, 'errors.dashboard.portalIssueFailed'),
+    }
+  }
+}
+
+export async function revokePortalAccessAction(matterID: string): Promise<ActionResult> {
+  const locale = await getServerAppLocale()
+  try {
+    const prepared = await portalMatterContext(matterID)
+    if (!prepared.ok) return { ok: false, error: prepared.error }
+
+    const revoked = await revokePortalGrantsForMatter(prepared.payload, matterID, prepared.context.req)
+    await revalidateWorkspace('matters')
+    return {
+      ok: true,
+      id: matterID,
+      message: translate(locale, 'errors.dashboard.portalRevoked', { count: revoked }),
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : translate(locale, 'errors.dashboard.portalRevokeFailed'),
     }
   }
 }
@@ -259,10 +345,14 @@ const SEARCH_TARGETS: SearchTarget[] = DASHBOARD_SLUGS.flatMap((slug) => {
   ]
 })
 
-function searchDetail(value: unknown, kind?: 'status' | 'date'): string {
+function searchDetail(
+  value: unknown,
+  kind: 'status' | 'date' | undefined,
+  locale: string | null | undefined,
+): string {
   if (value === null || value === undefined) return ''
-  if (kind === 'status') return statusLabel(String(value))
-  if (kind === 'date') return formatDateTimeID(String(value))
+  if (kind === 'status') return statusLabel(String(value), locale)
+  if (kind === 'date') return formatDateTimeID(String(value), locale)
   return String(value)
 }
 
@@ -306,9 +396,13 @@ export async function globalSearchAction(query: string): Promise<SearchHit[]> {
     const target = targets[index]
     for (const doc of result.value?.docs ?? []) {
       hits.push({
-        group: target.group,
-        label: String(doc?.[target.title] ?? doc?.id ?? 'Tanpa judul'),
-        detail: target.detail ? searchDetail(doc?.[target.detail], target.detailKind) : '',
+        group: getLocalizedCollectionMeta(target.collection, context.locale).label,
+        label: String(
+          doc?.[target.title] ?? doc?.id ?? translate(context.locale, 'common.untitled'),
+        ),
+        detail: target.detail
+          ? searchDetail(doc?.[target.detail], target.detailKind, context.locale)
+          : '',
         href: `/dashboard/collections/${target.collection}/${doc.id}`,
       })
     }

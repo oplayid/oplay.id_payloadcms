@@ -4,10 +4,14 @@ import { Check, LoaderCircle, ShieldAlert, StopCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
 
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
+import { formatDateTimeID } from '@/lib/legal/formatters'
+
 const MODULE_SCOPES = [
-  { value: 'web-builder', label: 'Web Builder' },
-  { value: 'legal-cases', label: 'Legal Management' },
-  { value: 'ecommerce-catalog', label: 'E-Commerce' },
+  { value: 'web-builder', labelKey: 'dashboard.impersonation.moduleWeb' },
+  { value: 'legal-cases', labelKey: 'dashboard.impersonation.moduleLegal' },
+  { value: 'ecommerce-catalog', labelKey: 'dashboard.impersonation.moduleEcommerce' },
 ] as const
 
 type ActiveSession = {
@@ -22,13 +26,14 @@ type ImpersonationPanelProps = {
   tenants: Array<{ id: string; label: string }>
 }
 
-function formatDate(value: string): string {
+function formatDate(value: string, locale: ReturnType<typeof useAppLocale>): string {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('id-ID')
+  return Number.isNaN(date.getTime()) ? value : formatDateTimeID(date, locale)
 }
 
 export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
   const router = useRouter()
+  const locale = useAppLocale()
   const [tenant, setTenant] = useState(tenants[0]?.id ?? '')
   const [reason, setReason] = useState('')
   const [lifetime, setLifetime] = useState(30)
@@ -47,7 +52,9 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
           session?: ActiveSession | null
           error?: string
         }
-        if (!response.ok) throw new Error(data.error || 'Gagal memeriksa sesi impersonasi.')
+        if (!response.ok) {
+          throw new Error(data.error || translate(locale, 'dashboard.impersonation.checkFailed'))
+        }
         return data
       })
       .then((data) => {
@@ -55,14 +62,18 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
       })
       .catch((err) => {
         if (alive) {
-          setError(err instanceof Error ? err.message : 'Gagal memeriksa sesi impersonasi.')
+          setError(
+            err instanceof Error
+              ? err.message
+              : translate(locale, 'dashboard.impersonation.checkFailed'),
+          )
         }
       })
 
     return () => {
       alive = false
     }
-  }, [])
+  }, [locale])
 
   function toggleScope(scope: string) {
     setError('')
@@ -82,9 +93,9 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
     setError('')
     setNotice('')
 
-    if (!tenant) return setError('Pilih tenant tujuan.')
-    if (!reason.trim()) return setError('Alasan impersonasi wajib diisi.')
-    if (scopes.length === 0) return setError('Pilih scope platform atau minimal satu layanan.')
+    if (!tenant) return setError(translate(locale, 'dashboard.impersonation.selectTenant'))
+    if (!reason.trim()) return setError(translate(locale, 'dashboard.impersonation.reasonRequired'))
+    if (scopes.length === 0) return setError(translate(locale, 'dashboard.impersonation.scopeRequired'))
 
     setLoading(true)
     try {
@@ -99,13 +110,17 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
         }),
       })
       const data = (await response.json()) as { session?: ActiveSession; error?: string }
-      if (!response.ok) throw new Error(data.error || 'Gagal memulai impersonasi.')
+      if (!response.ok) {
+        throw new Error(data.error || translate(locale, 'dashboard.impersonation.startFailed'))
+      }
 
       setSession(data.session ?? null)
-      setNotice('Sesi impersonasi aktif. Menu dan data tenant berikutnya mengikuti scope yang dipilih.')
+      setNotice(translate(locale, 'dashboard.impersonation.started'))
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memulai impersonasi.')
+      setError(
+        err instanceof Error ? err.message : translate(locale, 'dashboard.impersonation.startFailed'),
+      )
     } finally {
       setLoading(false)
     }
@@ -118,12 +133,16 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
     try {
       const response = await fetch('/api/platform/impersonation', { method: 'DELETE' })
       const data = (await response.json()) as { error?: string }
-      if (!response.ok) throw new Error(data.error || 'Gagal mencabut impersonasi.')
+      if (!response.ok) {
+        throw new Error(data.error || translate(locale, 'dashboard.impersonation.stopFailed'))
+      }
       setSession(null)
-      setNotice('Sesi impersonasi dicabut.')
+      setNotice(translate(locale, 'dashboard.impersonation.stopped'))
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mencabut impersonasi.')
+      setError(
+        err instanceof Error ? err.message : translate(locale, 'dashboard.impersonation.stopFailed'),
+      )
     } finally {
       setLoading(false)
     }
@@ -139,23 +158,26 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
         onSubmit={start}
       >
         <div>
-          <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Mulai sesi</h2>
+          <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+            {translate(locale, 'dashboard.impersonation.startSessionTitle')}
+          </h2>
           <p className="mt-1 text-xs text-zinc-500">
-            Superadmin tetap menjadi identitas control plane. Akses tenant hanya berlaku selama sesi
-            ini aktif, maksimal 24 jam, dan tercatat di audit log.
+            {translate(locale, 'dashboard.impersonation.startSessionNote')}
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Tenant tujuan
+            {translate(locale, 'dashboard.impersonation.targetTenant')}
             <select
               className="app-focus-ring w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
               onChange={(event) => setTenant(event.target.value)}
               required
               value={tenant}
             >
-              {tenants.length === 0 && <option value="">Tidak ada tenant</option>}
+              {tenants.length === 0 && (
+                <option value="">{translate(locale, 'dashboard.impersonation.noTenants')}</option>
+              )}
               {tenants.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
@@ -165,7 +187,7 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
           </label>
 
           <label className="space-y-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-            Durasi (menit)
+            {translate(locale, 'dashboard.impersonation.durationMinutes')}
             <input
               className="app-focus-ring w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
               max={1440}
@@ -178,11 +200,11 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
         </div>
 
         <label className="block space-y-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-          Alasan (audit)
+          {translate(locale, 'dashboard.impersonation.reasonLabel')}
           <textarea
             className="app-focus-ring w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Misalnya: menangani tiket dukungan #1234"
+            placeholder={translate(locale, 'dashboard.impersonation.reasonPlaceholder')}
             required
             rows={3}
             value={reason}
@@ -190,7 +212,9 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
         </label>
 
         <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Scope akses</legend>
+          <legend className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            {translate(locale, 'dashboard.impersonation.scopeLabel')}
+          </legend>
           <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
             <input
               checked={scopes.includes('platform')}
@@ -198,7 +222,7 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
               onChange={() => toggleScope('platform')}
               type="checkbox"
             />
-            Platform — seluruh layanan tenant
+            {translate(locale, 'dashboard.impersonation.platformScope')}
           </label>
           {MODULE_SCOPES.map((module) => (
             <label
@@ -211,7 +235,7 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
                 onChange={() => toggleScope(module.value)}
                 type="checkbox"
               />
-              {module.label}
+              {translate(locale, module.labelKey)}
             </label>
           ))}
         </fieldset>
@@ -233,30 +257,40 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
           type="submit"
         >
           {loading ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Check aria-hidden="true" className="h-4 w-4" />}
-          Mulai impersonasi
+          {translate(locale, 'dashboard.impersonation.start')}
         </button>
       </form>
 
       <aside className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-[#111113]">
-        <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Sesi aktif</h2>
+        <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+          {translate(locale, 'dashboard.impersonation.activeSession')}
+        </h2>
         {session ? (
           <div className="mt-4 space-y-3 text-xs text-zinc-600 dark:text-zinc-400">
             <p>
-              <span className="block text-zinc-400">Tenant</span>
+              <span className="block text-zinc-400">
+                {translate(locale, 'dashboard.impersonation.tenantLabel')}
+              </span>
               <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 {tenantLabel(session.tenant)}
               </span>
             </p>
             <p>
-              <span className="block text-zinc-400">Scope</span>
+              <span className="block text-zinc-400">
+                {translate(locale, 'dashboard.access.scope')}
+              </span>
               {session.scopes?.join(', ') || 'platform'}
             </p>
             <p>
-              <span className="block text-zinc-400">Berlaku sampai</span>
-              {formatDate(session.expiresAt)}
+              <span className="block text-zinc-400">
+                {translate(locale, 'dashboard.impersonation.expiresAt')}
+              </span>
+              {formatDate(session.expiresAt, locale)}
             </p>
             <p>
-              <span className="block text-zinc-400">Alasan</span>
+              <span className="block text-zinc-400">
+                {translate(locale, 'dashboard.impersonation.reasonLabel')}
+              </span>
               {session.reason}
             </p>
             <button
@@ -266,13 +300,13 @@ export function ImpersonationPanel({ tenants }: ImpersonationPanelProps) {
               type="button"
             >
               <StopCircle aria-hidden="true" className="h-4 w-4" />
-              Cabut sesi
+              {translate(locale, 'dashboard.impersonation.stop')}
             </button>
           </div>
         ) : (
           <p className="mt-4 flex items-start gap-2 text-xs text-zinc-500">
             <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            Belum ada sesi impersonasi aktif.
+            {translate(locale, 'dashboard.impersonation.noActiveSession')}
           </p>
         )}
       </aside>

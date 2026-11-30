@@ -12,6 +12,8 @@ import {
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
 
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { badgeTone } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -41,6 +43,7 @@ const ICONS: Record<ActivityTab['icon'], LucideIcon> = {
 }
 
 export function ActivityTabs({ tabs }: { tabs: ActivityTab[] }) {
+  const locale = useAppLocale()
   const [activeTab, setActiveTab] = useState(tabs[0]?.id ?? '')
   const [status, setStatus] = useState('')
   const tab = tabs.find((item) => item.id === activeTab) ?? tabs[0]
@@ -53,7 +56,7 @@ export function ActivityTabs({ tabs }: { tabs: ActivityTab[] }) {
   if (!tab) {
     return (
       <section className="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400">
-        Belum ada aktivitas yang dapat ditampilkan untuk akun ini.
+        {translate(locale, 'dashboard.home.activity.empty')}
       </section>
     )
   }
@@ -111,7 +114,7 @@ export function ActivityTabs({ tabs }: { tabs: ActivityTab[] }) {
             onClick={() => setStatus('')}
             type="button"
           >
-            Semua
+            {translate(locale, 'common.all')}
           </button>
           {statuses.slice(0, 6).map((value) => (
             <button
@@ -133,14 +136,17 @@ export function ActivityTabs({ tabs }: { tabs: ActivityTab[] }) {
 
       <div className="flex items-center gap-2 px-4 pt-3 text-xs text-zinc-400">
         <Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-        {tab.label} · {visible.length} data
+        {tab.label} ·{' '}
+        {translate(locale, 'dashboard.home.activity.count', { count: visible.length })}
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pb-3">
         {visible.length === 0 ? (
           <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center">
             <Icon aria-hidden="true" className="h-5 w-5 text-zinc-300 dark:text-zinc-600" strokeWidth={1.75} />
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Tidak ada data pada filter ini.</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              {translate(locale, status ? 'dashboard.home.activity.emptyFilter' : 'dashboard.home.activity.empty')}
+            </p>
           </div>
         ) : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
@@ -168,7 +174,7 @@ export function ActivityTabs({ tabs }: { tabs: ActivityTab[] }) {
                   </span>
                 )}
                 <Link
-                  aria-label={`Buka ${item.title}`}
+                  aria-label={translate(locale, 'dashboard.home.activity.open', { name: item.title })}
                   className="app-focus-ring shrink-0 rounded-md p-1.5 text-zinc-300 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100 dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
                   href={item.href}
                 >

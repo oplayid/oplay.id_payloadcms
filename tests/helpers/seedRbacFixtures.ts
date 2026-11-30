@@ -231,12 +231,8 @@ export async function seedRbacFixtures(): Promise<RbacFixtures> {
       {
         tenant: legalID,
         tenantRole: 'member',
-        webServiceRole: 'none',
-        webServiceScope: 'tenant',
         legalServiceRole: 'senior_associate',
         legalServiceScope: 'tenant',
-        catalogServiceRole: 'none',
-        catalogServiceScope: 'tenant',
       },
     ],
   })
@@ -255,12 +251,8 @@ export async function seedRbacFixtures(): Promise<RbacFixtures> {
         tenant: branchTenantID,
         tenantRole: 'member',
         branch: branchID,
-        webServiceRole: 'none',
-        webServiceScope: 'tenant',
         legalServiceRole: 'none',
         legalServiceScope: 'tenant',
-        catalogServiceRole: 'none',
-        catalogServiceScope: 'tenant',
       },
     ],
   })

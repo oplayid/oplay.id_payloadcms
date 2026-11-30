@@ -1,7 +1,7 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
 import { randomUUID } from 'node:crypto'
 import { APIError, type CollectionConfig } from 'payload'
-import { isSuperAdmin } from '@/access'
+import { isSuperAdmin, superAdminOnly } from '@/access'
 import { SERVICE_MODULE_LABELS, SERVICE_MODULES } from '@/access/legal/roles'
 import { writeAuditLog } from '@/lib/platform/audit'
 import { relationID } from '@/lib/platform/ids'
@@ -24,7 +24,9 @@ export const ImpersonationSessions: CollectionConfig = {
       'Akses bantuan pengelola platform ke ruang kerja tertentu. Setiap sesi tercatat di log audit dan kedaluwarsa otomatis.',
   },
   access: {
-    read: ({ req }) => isSuperAdmin(req.user),
+    // Daftar sesi akses sementara termasuk control plane. Sesi scoped tidak
+    // boleh melihatnya; hanya superadmin di luar impersonasi terbatas.
+    read: superAdminOnly,
     create: ({ req }) => isSuperAdmin(req.user) && impersonationAllowsControlPlane(req.user),
     update: async ({ req, id }) => {
       if (!isSuperAdmin(req.user)) return false

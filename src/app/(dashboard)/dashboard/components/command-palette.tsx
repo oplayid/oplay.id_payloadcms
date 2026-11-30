@@ -4,6 +4,8 @@ import { AlertCircle, ArrowRight, CornerDownLeft, Loader2, Search, X, type Lucid
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import { Button } from '@/components/ui/Button'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { cn } from '@/lib/legal/utils'
 
 import { globalSearchAction, type SearchHit } from '../actions'
@@ -34,6 +36,7 @@ export function CommandPalette({
   onClose: () => void
   onNavigate: (href: string) => void
 }) {
+  const locale = useAppLocale()
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<{ query: string; hits: SearchHit[] } | null>(null)
   const [activeState, setActiveState] = useState<{ query: string; index: number }>({
@@ -116,9 +119,9 @@ export function CommandPalette({
 
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-zinc-950/40 px-4 pt-[9vh] backdrop-blur-sm">
-      <button aria-label="Tutup pencarian" className="absolute inset-0" onClick={onClose} type="button" />
+      <button aria-label={translate(locale, 'dashboard.collection.closeSearch')} className="absolute inset-0" onClick={onClose} type="button" />
       <div
-        aria-label="Command palette"
+        aria-label={translate(locale, 'common.search')}
         className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-200 bg-white/90 shadow-2xl backdrop-blur-xl dark:border-zinc-800 dark:bg-[#111113]/90"
         role="dialog"
       >
@@ -128,12 +131,12 @@ export function CommandPalette({
             className="app-focus-ring h-14 flex-1 bg-transparent text-sm text-zinc-950 outline-none placeholder:text-zinc-400 dark:text-zinc-50 dark:placeholder:text-zinc-600"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Cari menu, perkara, klien, tagihan…"
+            placeholder={translate(locale, 'dashboard.collection.searchPlaceholder')}
             ref={inputRef}
             value={query}
           />
           {loading && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-zinc-400" />}
-          <Button aria-label="Tutup" onClick={onClose} size="icon" variant="ghost">
+          <Button aria-label={translate(locale, 'common.close')} onClick={onClose} size="icon" variant="ghost">
             <X aria-hidden="true" className="h-4 w-4" />
           </Button>
         </div>
@@ -143,7 +146,8 @@ export function CommandPalette({
         <div className="max-h-[58vh] overflow-y-auto p-2">
           {!keyword && (
             <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
-              Aksi cepat & navigasi
+              {translate(locale, 'dashboard.shell.quickActions')} &amp;{' '}
+              {translate(locale, 'dashboard.shell.navigation')}
             </p>
           )}
 
@@ -156,10 +160,10 @@ export function CommandPalette({
               )}
               <p className="text-sm text-zinc-500 dark:text-zinc-400">
                 {keyword.length < 2
-                  ? 'Ketik minimal 2 karakter untuk mencari data.'
+                  ? translate(locale, 'dashboard.collection.minQuery')
                   : loading
-                    ? 'Mencari…'
-                    : `Tidak ada hasil untuk “${query.trim()}”.`}
+                    ? translate(locale, 'dashboard.collection.searching')
+                    : translate(locale, 'dashboard.collection.noResults', { query: query.trim() })}
               </p>
             </div>
           ) : (
@@ -210,7 +214,11 @@ export function CommandPalette({
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-200 px-4 py-2 text-[10px] text-zinc-400 dark:border-zinc-800">
-          <span>↑↓ navigasi · ↵ buka · esc tutup</span>
+          <span>
+            ↑↓ {translate(locale, 'dashboard.shell.navigation').toLowerCase()} · ↵{' '}
+            {translate(locale, 'common.detail').toLowerCase()} · esc{' '}
+            {translate(locale, 'common.close').toLowerCase()}
+          </span>
           <span className="font-medium text-zinc-500 dark:text-zinc-400">{brandName}</span>
         </div>
       </div>

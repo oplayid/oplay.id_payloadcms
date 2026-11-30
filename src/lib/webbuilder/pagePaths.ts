@@ -1,4 +1,5 @@
 import type { Page, Tenant } from '@/payload-types'
+import { relationID } from '@/lib/platform/ids'
 import { isRootTenant } from './tenantIdentity'
 import { localizePath, normalizePagePath, type Locale } from './urls'
 
@@ -50,6 +51,7 @@ export function buildPreviewURL({
   pagePath,
   locale,
   origin,
+  branch,
 }: {
   tenant: Partial<Tenant> & {
     slug?: string | null
@@ -60,12 +62,16 @@ export function buildPreviewURL({
   pagePath: string
   locale: Locale
   origin: string
+  /** Cabang dokumen; dibutuhkan untuk grant editor bercakupan cabang. */
+  branch?: unknown
 }): string {
   const publicPath = localizePath(pagePath, tenantBasePath(tenant), locale)
   const preview = new URL('/preview', origin)
   preview.searchParams.set('path', publicPath)
   preview.searchParams.set('locale', locale)
   if (tenant.id) preview.searchParams.set('tenant', tenant.id)
+  const branchID = relationID(branch)
+  if (branchID) preview.searchParams.set('branch', branchID)
 
   return preview.toString()
 }

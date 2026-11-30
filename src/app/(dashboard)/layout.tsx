@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
 import RootShell from '@/components/ui/RootShell'
+import { translate } from '@/i18n/messages'
+import { getServerAppLocale } from '@/lib/serverLocale'
 import {
   brandingMetadata,
   brandingStyle,
@@ -12,10 +14,13 @@ import '../(frontend)/globals.css'
 
 export async function generateMetadata(): Promise<Metadata> {
   const { branding } = await getRequestBranding()
+  const locale = await getServerAppLocale()
   return brandingMetadata({
     branding,
-    title: 'Dashboard Utama',
-    description: `Ruang kerja terpadu ${branding.brandName}.`,
+    title: translate(locale, 'dashboard.meta.title'),
+    description: translate(locale, 'dashboard.meta.description', {
+      brandName: branding.brandName,
+    }),
   })
 }
 
@@ -26,8 +31,9 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function DashboardGroupLayout({ children }: { children: ReactNode }) {
   const { branding } = await getRequestBranding()
+  const locale = await getServerAppLocale()
   return (
-    <RootShell style={brandingStyle(branding)}>
+    <RootShell lang={locale} style={brandingStyle(branding)}>
       <div className="min-h-screen bg-background text-foreground antialiased">{children}</div>
     </RootShell>
   )

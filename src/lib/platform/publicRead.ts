@@ -1,18 +1,23 @@
 import type { PayloadRequest, Where } from 'payload'
 
-import { getRequestTenantID } from '@/access/legal/roles'
 import {
+  isValidCustomDomain,
   isValidTenantSlug,
   normalizeCustomDomain,
 } from '@/lib/webbuilder/tenantIdentity'
-import { getPlatformHosts, isPlatformHost, normalizeHost } from '@/lib/webbuilder/urls'
+import {
+  getPlatformHosts,
+  isPlatformHost,
+  isPlatformSubdomain,
+  normalizeHost,
+} from '@/lib/webbuilder/urls'
 
 /**
- * Koleksi Web Builder yang memang konten publik. `guests` sengaja tidak
- * dimasukkan: data undangan dibuka lewat endpoint dengan kunci tamu, bukan
- * lewat REST/GraphQL anonim.
+ * Koleksi Web Builder yang memang konten publik. `guests` dan `events` sengaja
+ * tidak dimasukkan: data undangan (alamat, kontak, rekening hadiah) dibuka lewat
+ * endpoint dengan kunci tamu, bukan lewat REST/GraphQL anonim.
  */
-const PUBLIC_WEB_COLLECTIONS = new Set(['pages', 'posts', 'events', 'members'])
+const PUBLIC_WEB_COLLECTIONS = new Set(['pages', 'posts', 'members'])
 
 type HostTenant = {
   id?: string | number
@@ -36,8 +41,17 @@ function subdomainLabel(host: string): string | null {
 
 async function resolvePublicTenant(req: PayloadRequest): Promise<HostTenant | null> {
   const rawHost = req.headers?.get?.('host') ?? null
-  const customHost = normalizeCustomDomain(rawHost)
   const host = normalizeHost(rawHost)
+  // Host platform (termasuk `www.` dan subdomain tenant) bukan custom domain:
+  // kalau ikut terdeteksi sebagai custom domain, klausa root/subdomain tidak
+  // pernah dibangun dan pembaca anonim di host platform selalu ditolak.
+  const normalizedDomain = normalizeCustomDomain(rawHost)
+  const customHost =
+    isValidCustomDomain(normalizedDomain) &&
+    !isPlatformHost(host) &&
+    !isPlatformSubdomain(host)
+      ? normalizedDomain
+      : ''
   const label = subdomainLabel(host)
 
   req.context ??= {}
@@ -99,29 +113,13 @@ async function resolvePublicTenant(req: PayloadRequest): Promise<HostTenant | nu
 
 const PUBLIC_CATALOG_COLLECTIONS = new Set(['products'])
 
+/**
+ * Pembaca anonim TIDAK boleh memilih tenant lewat header/kuki `payload-tenant`.
+ * Host adalah satu-satunya sumber kebenaran untuk konten publik; header hanya
+ * dipakai untuk konteks dashboard oleh pengguna yang sudah terautentikasi.
+ */
 async function resolvePublicTenantForRead(req: PayloadRequest): Promise<HostTenant | null> {
-  const headerTenantID = getRequestTenantID(req)
-  if (!headerTenantID) return resolvePublicTenant(req)
-
-  req.context ??= {}
-  const cacheKey = `__oplayPublicTenantByID:${headerTenantID}`
-  if (Object.prototype.hasOwnProperty.call(req.context, cacheKey)) {
-    return (req.context[cacheKey] as HostTenant | null) ?? null
-  }
-  try {
-    const found = (await req.payload.findByID({
-      collection: 'tenants' as never,
-      id: headerTenantID,
-      depth: 0,
-      overrideAccess: true,
-      req,
-    })) as unknown as HostTenant
-    req.context[cacheKey] = found ?? null
-    return found ?? null
-  } catch {
-    req.context[cacheKey] = null
-    return null
-  }
+  return resolvePublicTenant(req)
 }
 
 function publicTenantModules(tenant: HostTenant): {
@@ -192,6 +190,29 @@ export async function publicCatalogReadWhere(
   const resolved = publicTenantModules(tenant)
   if (!resolved) return false
   if (!resolved.isPlatformTenant && !resolved.modules.includes('ecommerce-catalog')) return false
+
+  return {
+    and: [
+      { tenant: { equals: resolved.tenantID } },
+      { showOnWebsite: { equals: true } },
+    ],
+  }
+}
+
+/**
+ * `branches` adalah shared layer, sehingga tidak lewat module gate layanan.
+ * Pembaca anonim tetap harus terikat pada tenant dari Host agar cabang tenant
+ * lain tidak ikut terbaca hanya karena ditandai `showOnWebsite`.
+ */
+export async function publicBranchReadWhere(
+  req: PayloadRequest,
+): Promise<Where | false> {
+  if (req.user) return false
+
+  const tenant = await resolvePublicTenantForRead(req)
+  if (!tenant) return false
+  const resolved = publicTenantModules(tenant)
+  if (!resolved) return false
 
   return {
     and: [

@@ -1,4 +1,6 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
+import { localizedLabel, translate } from '@/i18n/messages'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { APIError, type CollectionConfig } from 'payload'
 import { catalogEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
@@ -7,14 +9,14 @@ import { emitServiceEvent } from '@/platform/events'
 export const ProductCategories: CollectionConfig = {
   slug: 'product-categories',
   labels: {
-    singular: 'Kategori Produk',
-    plural: 'Kategori Produk',
+    singular: localizedLabel('ecommerce.dashboard.collections.productCategories.singular'),
+    plural: localizedLabel('ecommerce.dashboard.collections.productCategories.label'),
   },
   admin: {
     group: adminGroupLabel('ecommerce'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'slug', 'tenant'],
-    description: 'Kategori untuk katalog produk UMKM.',
+    description: localizedLabel('admin.collections.productCategories.description'),
   },
   access: {
     read: () => true,
@@ -31,7 +33,7 @@ export const ProductCategories: CollectionConfig = {
         const name =
           typeof next.name === 'string' ? next.name.trim() : typeof original.name === 'string' ? original.name : ''
         if (!name) {
-          throw new APIError('Nama kategori wajib diisi.', 400)
+          throw new APIError(translate(req?.locale, 'errors.categoryNameRequired'), 400)
         }
         next.name = name
         if (typeof next.slug !== 'string' || !next.slug.trim()) {
@@ -80,20 +82,20 @@ export const ProductCategories: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Kategori',
+      label: localizedFieldLabel('name'),
     },
     {
       name: 'slug',
       type: 'text',
       required: true,
       index: true,
-      label: 'Slug',
+      label: localizedFieldLabel('slug'),
     },
     {
       name: 'image',
       type: 'upload',
       relationTo: 'media',
-      label: 'Gambar',
+      label: localizedFieldLabel('image'),
     },
     branchField,
   ],

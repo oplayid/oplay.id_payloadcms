@@ -41,7 +41,6 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 
-import { getTenantRole } from '@/access/legal/roles'
 import { logoutAction } from '@/app/(auth)/login/actions'
 import TenantLogo from '@/components/ui/TenantLogo'
 import TenantSwitcher from '@/components/ui/TenantSwitcher'
@@ -49,12 +48,13 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import type { TenantBranding } from '@/lib/webbuilder/tenantBranding'
 import type { BranchOption } from '@/lib/branchSwitcher'
 import type { TenantSwitcherOption } from '@/lib/tenantSwitcher'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import {
   initials,
   getVisibleNavGroups,
   isNavActive,
   pageTitleFromPath,
-  ROLE_LABELS,
 } from '@/lib/legal/dashboard'
 import { IMPERSONATION_SCOPES_KEY } from '@/lib/platform/impersonationTokens'
 import { cn } from '@/lib/legal/utils'
@@ -116,15 +116,14 @@ export type ShellUser = {
   role?: string
   tenants?: unknown
   /** Field lama untuk akun belum termigrasi. */
-  webServiceRole?: string
   legalServiceRole?: string
-  catalogServiceRole?: string
   /** Scope sesi impersonasi aktif; null/undefined = akses normal. */
   impersonationScopes?: string[]
 }
 
 export function DashboardShell({
   children,
+  roleLabel,
   user,
   branding,
   tenantOptions,
@@ -135,6 +134,7 @@ export function DashboardShell({
   branchID,
 }: {
   children: ReactNode
+  roleLabel: string
   user: ShellUser
   branding: TenantBranding
   tenantOptions: TenantSwitcherOption[]
@@ -146,6 +146,7 @@ export function DashboardShell({
 }) {
   const pathname = usePathname()
   const router = useRouter()
+  const locale = useAppLocale()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -189,14 +190,7 @@ export function DashboardShell({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const displayName = user.name || user.email || 'Pengguna'
-  const tenantRole =
-    user.role === 'superadmin' ? null : getTenantRole(user, tenantID, branchID)
-  const roleLabel =
-    (tenantRole && tenantRole !== 'member' ? ROLE_LABELS[tenantRole] : null) ??
-    ROLE_LABELS[user.role ?? ''] ??
-    user.role ??
-    'Staf'
+  const displayName = user.name || user.email || translate(locale, 'dashboard.shell.userFallback')
   const canAccessAdmin = user.role === 'superadmin'
   // Helper RBAC membaca scope impersonasi dari field sementara pada user.
   // Field itu tidak ikut terserialisasi dari Server Component, jadi pasang
@@ -208,22 +202,22 @@ export function DashboardShell({
         : user,
     [user],
   )
-  const visibleGroups = getVisibleNavGroups(enabledModules, navUser, tenantID, branchID)
+  const visibleGroups = getVisibleNavGroups(enabledModules, navUser, tenantID, branchID, locale)
 
   const commandItems = useMemo<CommandItem[]>(
     () => [
       ...quickActions.map((action) => ({
         id: `create-${action.href}`,
-        group: 'Aksi cepat',
+        group: translate(locale, 'dashboard.shell.quickActions'),
         label: action.label,
-        detail: 'Buat dokumen baru',
+        detail: translate(locale, 'dashboard.shell.createDocument'),
         href: action.href,
         icon: ICONS[action.icon] ?? Plus,
       })),
       ...visibleGroups.flatMap((group) =>
         group.items.map((item) => ({
           id: `nav-${item.href}`,
-          group: 'Navigasi',
+          group: translate(locale, 'dashboard.shell.navigation'),
           label: item.label,
           detail: group.label,
           href: item.href,
@@ -231,7 +225,7 @@ export function DashboardShell({
         })),
       ),
     ],
-    [quickActions, visibleGroups],
+    [locale, quickActions, visibleGroups],
   )
 
   const activeGroup = visibleGroups.find((group) =>
@@ -245,12 +239,18 @@ export function DashboardShell({
         {!collapsed && (
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">{branding.brandName}</p>
-            <p className="truncate text-[10px] uppercase tracking-widest text-zinc-500">Workspace</p>
+            <p className="truncate text-[10px] uppercase tracking-widest text-zinc-500">
+              {translate(locale, 'dashboard.shell.workspace')}
+            </p>
           </div>
         )}
         <button
           aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
+          aria-label={
+            collapsed
+              ? translate(locale, 'dashboard.shell.expandSidebar')
+              : translate(locale, 'dashboard.shell.collapseSidebar')
+          }
           className="app-focus-ring hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-950 lg:flex dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
           onClick={toggleCollapsed}
           type="button"
@@ -262,7 +262,7 @@ export function DashboardShell({
           )}
         </button>
         <button
-          aria-label="Tutup menu"
+          aria-label={translate(locale, 'dashboard.shell.closeMenu')}
           className="app-focus-ring ml-auto rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 lg:hidden dark:hover:bg-zinc-800"
           onClick={() => setMobileOpen(false)}
           type="button"
@@ -288,7 +288,7 @@ export function DashboardShell({
       )}
 
       <button
-        aria-label="Buka pencarian cepat"
+        aria-label={translate(locale, 'dashboard.shell.openQuickSearch')}
         className={cn(
           'app-focus-ring mx-3 mt-3 flex items-center gap-2 rounded-lg border border-zinc-200 bg-white/70 text-zinc-500 transition-colors hover:bg-white hover:text-zinc-950 dark:border-zinc-800 dark:bg-white/[0.03] dark:hover:bg-white/[0.08] dark:hover:text-zinc-50',
           collapsed ? 'h-9 justify-center px-0' : 'px-3 py-2 text-left text-xs',
@@ -299,7 +299,7 @@ export function DashboardShell({
         <Search aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
         {!collapsed && (
           <>
-            <span className="flex-1">Cari cepat…</span>
+            <span className="flex-1">{translate(locale, 'dashboard.shell.quickSearch')}</span>
             <kbd className="rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[10px] dark:border-zinc-700 dark:bg-zinc-800">
               {shortcutLabel}
             </kbd>
@@ -307,7 +307,7 @@ export function DashboardShell({
         )}
       </button>
 
-      <nav aria-label="Navigasi ruang kerja" className="mt-4 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+      <nav aria-label={translate(locale, 'dashboard.shell.navAria')} className="mt-4 flex-1 space-y-5 overflow-y-auto px-3 pb-4">
         {visibleGroups.map((group) => (
           <div key={group.label}>
             {!collapsed && (
@@ -367,12 +367,12 @@ export function DashboardShell({
               collapsed ? 'justify-center px-0' : 'px-2',
             )}
             href="/admin"
-            title={collapsed ? 'Panel Administrator' : undefined}
+            title={collapsed ? translate(locale, 'dashboard.shell.adminPanel') : undefined}
           >
             <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             {!collapsed && (
               <>
-                <span className="flex-1">Panel Administrator</span>
+                <span className="flex-1">{translate(locale, 'dashboard.shell.adminPanel')}</span>
                 <ExternalLink aria-hidden="true" className="h-3 w-3" />
               </>
             )}
@@ -385,14 +385,16 @@ export function DashboardShell({
               collapsed ? 'justify-center px-0' : 'px-2',
             )}
             href="/portal"
-            title={collapsed ? 'Portal Klien' : undefined}
+            title={collapsed ? translate(locale, 'dashboard.shell.clientPortal') : undefined}
           >
             <Users aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-            {!collapsed && <span>Portal Klien</span>}
+            {!collapsed && <span>{translate(locale, 'dashboard.shell.clientPortal')}</span>}
           </Link>
         )}
         {!branding.hidePlatformCredit && !collapsed && (
-          <p className="px-2 pt-2 text-[10px] text-zinc-400">Ditenagai oleh {branding.platformName}</p>
+          <p className="px-2 pt-2 text-[10px] text-zinc-400">
+            {translate(locale, 'dashboard.shell.poweredBy', { platformName: branding.platformName })}
+          </p>
         )}
       </div>
     </div>
@@ -403,7 +405,7 @@ export function DashboardShell({
       <div className="min-h-screen bg-[#FAFAFA] text-zinc-950 dark:bg-[#09090B] dark:text-zinc-50">
         {mobileOpen && (
           <button
-            aria-label="Tutup menu"
+            aria-label={translate(locale, 'dashboard.shell.closeMenu')}
             className="fixed inset-0 z-40 bg-zinc-950/40 backdrop-blur-sm lg:hidden"
             onClick={() => setMobileOpen(false)}
             type="button"
@@ -429,7 +431,7 @@ export function DashboardShell({
         >
           <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/85 px-4 backdrop-blur-xl dark:border-zinc-800 dark:bg-[#09090B]/85 sm:px-6">
             <button
-              aria-label="Buka menu"
+              aria-label={translate(locale, 'dashboard.shell.openMenu')}
               className="app-focus-ring rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 lg:hidden dark:hover:bg-zinc-800"
               onClick={() => setMobileOpen(true)}
               type="button"
@@ -439,10 +441,11 @@ export function DashboardShell({
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-[10px] font-medium uppercase tracking-widest text-zinc-400">
-                Ruang Kerja{activeGroup ? ` / ${activeGroup}` : ''}
+                {translate(locale, 'dashboard.shell.workspace')}
+                {activeGroup ? ` / ${activeGroup}` : ''}
               </p>
               <h1 className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                {pageTitleFromPath(pathname, visibleGroups)}
+                {pageTitleFromPath(pathname, visibleGroups, locale)}
               </h1>
             </div>
 
@@ -456,7 +459,7 @@ export function DashboardShell({
                 type="button"
               >
                 <Search aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span className="hidden xl:inline">Cari…</span>
+                <span className="hidden xl:inline">{translate(locale, 'dashboard.shell.search')}</span>
                 <kbd className="rounded border border-zinc-200 bg-zinc-100 px-1 py-0.5 text-[10px] dark:border-zinc-700 dark:bg-zinc-800">
                   {shortcutLabel}
                 </kbd>
@@ -490,7 +493,7 @@ export function DashboardShell({
                       color: 'var(--brand-primary, #18181b)',
                     }}
                   >
-                    {initials(displayName)}
+                    {initials(displayName, locale)}
                   </span>
                   <span className="hidden text-left sm:block">
                     <span className="block max-w-32 truncate text-xs font-medium text-zinc-950 dark:text-zinc-50">
@@ -518,7 +521,7 @@ export function DashboardShell({
                           role="menuitem"
                         >
                           <ExternalLink aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-                          Panel Administrator
+                          {translate(locale, 'dashboard.shell.adminPanel')}
                         </Link>
                         <Link
                           className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -526,7 +529,7 @@ export function DashboardShell({
                           role="menuitem"
                         >
                           <UserCog aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-                          Impersonasi Tenant
+                          {translate(locale, 'dashboard.nav.items.impersonation')}
                         </Link>
                       </>
                     )}
@@ -537,7 +540,7 @@ export function DashboardShell({
                         type="submit"
                       >
                         <LogOut aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-                        Keluar
+                        {translate(locale, 'portal.layout.logout')}
                       </button>
                     </form>
                   </div>

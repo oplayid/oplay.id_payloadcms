@@ -14,6 +14,7 @@
  * `user` sengaja bertipe `any`: helper ini dipakai oleh pengguna Payload, JWT,
  * dan pengganti pengujian.
  */
+import { translate, type MessageKey } from '@/i18n/messages'
 import {
   impersonationAllowsModule,
   readImpersonationToken,
@@ -51,33 +52,55 @@ export type Role = (typeof ROLES)[keyof typeof ROLES]
 export const SERVICE_MODULES = ['web-builder', 'legal-cases', 'ecommerce-catalog'] as const
 export type ServiceModule = (typeof SERVICE_MODULES)[number]
 
-/** Nama layanan yang dipakai konsisten di Payload, dashboard, dan pengujian. */
-export const SERVICE_MODULE_LABELS: Record<ServiceModule, string> = {
-  'web-builder': 'Web Builder',
-  'legal-cases': 'Legal Management',
-  'ecommerce-catalog': 'E-Commerce Katalog',
+/**
+ * Web Builder dan E-Commerce tidak punya peran staf. Wewenang keduanya melekat
+ * pada peran pengelola ruang kerja (`owner`/`branch_manager`) dan diturunkan
+ * dari keanggotaan. Hanya Legal yang memakai `service-grants`.
+ */
+export const MANAGED_SERVICE_MODULES = ['web-builder', 'ecommerce-catalog'] as const
+export type ManagedServiceModule = (typeof MANAGED_SERVICE_MODULES)[number]
+export const GRANTABLE_SERVICE_MODULES = ['legal-cases'] as const
+export type GrantableServiceModule = (typeof GRANTABLE_SERVICE_MODULES)[number]
+
+const SERVICE_MODULE_LABEL_KEYS: Record<ServiceModule, MessageKey> = {
+  'web-builder': 'admin.services.webBuilder',
+  'legal-cases': 'admin.services.legal',
+  'ecommerce-catalog': 'admin.services.ecommerce',
 }
 
+/** Label layanan sesuai locale; konstanta `SERVICE_MODULE_LABELS` tetap `id`. */
+export function serviceModuleLabel(
+  value: ServiceModule | string | null | undefined,
+  locale?: unknown,
+): string {
+  const key = SERVICE_MODULE_LABEL_KEYS[value as ServiceModule]
+  return key ? translate(locale, key) : String(value ?? '')
+}
+
+/** Nama layanan yang dipakai konsisten di Payload, dashboard, dan pengujian. */
+export const SERVICE_MODULE_LABELS: Record<ServiceModule, string> = Object.fromEntries(
+  SERVICE_MODULES.map((value) => [value, serviceModuleLabel(value, 'id')]),
+) as Record<ServiceModule, string>
+
+/**
+ * Hanya Legal yang punya field grant tersimpan. Web Builder dan E-Commerce
+ * memakai wewenang turunan dari `tenantRole`, jadi tidak punya field di sini.
+ */
 export const SERVICE_ROLE_FIELDS = {
-  'web-builder': 'webServiceRole',
   'legal-cases': 'legalServiceRole',
-  'ecommerce-catalog': 'catalogServiceRole',
 } as const
 
 export const SERVICE_SCOPE_FIELDS = {
-  'web-builder': 'webServiceScope',
   'legal-cases': 'legalServiceScope',
-  'ecommerce-catalog': 'catalogServiceScope',
 } as const
 
 export const SERVICE_BRANCH_FIELDS = {
-  'web-builder': 'webServiceBranch',
   'legal-cases': 'legalServiceBranch',
-  'ecommerce-catalog': 'catalogServiceBranch',
 } as const
 
 export const SERVICE_ROLE_VALUES = {
-  'web-builder': ['none', 'editor'],
+  // Tidak ada peran staf: akses mengikuti `tenantRole` owner/branch_manager.
+  'web-builder': ['none'],
   // Gabungan dari dua kategori organisasi hukum. Pilihan yang benar-benar
   // tersedia ditentukan oleh `LEGAL_ROLE_VALUES_BY_ORGANIZATION` dan
   // divalidasi lagi saat peran ditulis.
@@ -95,27 +118,21 @@ export const SERVICE_ROLE_VALUES = {
     'administrasi',
     'internship',
   ],
-  'ecommerce-catalog': ['none', 'marketing'],
+  'ecommerce-catalog': ['none'],
 } as const
 
 export const SERVICE_SCOPES = ['tenant', 'branch'] as const
 export type ServiceScope = (typeof SERVICE_SCOPES)[number]
 
-export const MANAGER_SERVICE_ROLES = {
-  'web-builder': 'editor',
-  'legal-cases': 'managing_partner',
-  'ecommerce-catalog': 'marketing',
-} as const
-
 /**
  * Tingkat kewenangan peran layanan. Peran dengan level
  * `MANAGER_SERVICE_ROLE_LEVEL` adalah padanan pengelola ruang kerja dan tidak
  * boleh diberikan sebagai peran staf — ia sudah otomatis melekat pada baris
- * `owner`/`branch_manager`.
+ * `owner`/`branch_manager`. Web Builder dan E-Commerce tidak punya peran staf.
  */
 export const MANAGER_SERVICE_ROLE_LEVEL = 3
 export const SERVICE_ROLE_LEVELS: Record<ServiceModule, Readonly<Record<string, number>>> = {
-  'web-builder': { editor: 1 },
+  'web-builder': {},
   'legal-cases': {
     managing_partner: MANAGER_SERVICE_ROLE_LEVEL,
     direktur: MANAGER_SERVICE_ROLE_LEVEL,
@@ -129,7 +146,7 @@ export const SERVICE_ROLE_LEVELS: Record<ServiceModule, Readonly<Record<string, 
     administrasi: 0,
     internship: 0,
   },
-  'ecommerce-catalog': { marketing: 1 },
+  'ecommerce-catalog': {},
 }
 
 export function serviceRoleLevel(module: ServiceModule, role: unknown): number | null {
@@ -170,6 +187,7 @@ export function assignableServiceRoles(
       ? [rawModules]
       : []
   if (!activeModules.includes(module)) return ['none']
+  if ((MANAGED_SERVICE_MODULES as readonly string[]).includes(module)) return ['none']
 
   let values: readonly string[] = SERVICE_ROLE_VALUES[module]
   if (module === 'legal-cases') {
@@ -252,35 +270,39 @@ export type AssignmentResult = { ok: true } | { ok: false; error: string }
 export function canAssignServiceGrant(
   actor: any,
   input: ServiceGrantAssignment,
+  locale?: unknown,
 ): AssignmentResult {
   const allowedRoles = assignableServiceRoles(actor, input.module, input.tenantInfo)
   const role = typeof input.role === 'string' ? input.role : ''
   if (!role || role === 'none') return { ok: true }
   if (!allowedRoles.includes(role)) {
-    return { ok: false, error: `Role "${role}" tidak tersedia untuk layanan ini.` }
+    return {
+      ok: false,
+      error: translate(locale, 'errors.roleUnavailableForService', { role }),
+    }
   }
 
   const allowedScopes = assignableServiceScopes(actor, input.tenantID)
   const scope = typeof input.scope === 'string' ? input.scope : ''
   if (!allowedScopes.includes(scope as ServiceScope)) {
-    return { ok: false, error: 'Scope akses layanan tidak sesuai wewenang.' }
+    return { ok: false, error: translate(locale, 'errors.serviceScopeDenied') }
   }
 
   if (scope === 'branch') {
     if (!input.branchID) {
-      return { ok: false, error: 'Cabang wajib diisi untuk scope cabang.' }
+      return { ok: false, error: translate(locale, 'errors.branchRequiredForScope') }
     }
     if (!isSuperAdmin(actor) && !isTenantOwner(actor, input.tenantID)) {
       const branchIDs = getManagerBranchIDs(actor, input.tenantID)
       if (!branchIDs.includes(String(input.branchID))) {
-        return { ok: false, error: 'Cabang berada di luar wewenang manager.' }
+        return { ok: false, error: translate(locale, 'errors.branchOutsideManagerScope') }
       }
     }
     return { ok: true }
   }
 
   if (input.branchID) {
-    return { ok: false, error: 'Scope tenant tidak boleh memiliki cabang.' }
+    return { ok: false, error: translate(locale, 'errors.tenantScopeWithBranch') }
   }
   return { ok: true }
 }
@@ -292,10 +314,23 @@ export function canAssignServiceGrant(
 export const LEGAL_ORGANIZATION_TYPES = ['lawfirm', 'legal-aid'] as const
 export type LegalOrganizationType = (typeof LEGAL_ORGANIZATION_TYPES)[number]
 
-export const LEGAL_ORGANIZATION_LABELS: Record<LegalOrganizationType, string> = {
-  lawfirm: 'Firma Hukum',
-  'legal-aid': 'Organisasi Bantuan Hukum (LBH/OBH)',
+const LEGAL_ORGANIZATION_LABEL_KEYS: Record<LegalOrganizationType, MessageKey> = {
+  lawfirm: 'legal.organizationType.lawfirm',
+  'legal-aid': 'legal.organizationType.legalAid',
 }
+
+/** Label kategori organisasi hukum sesuai locale; konstanta lama tetap `id`. */
+export function organizationTypeLabel(
+  value: LegalOrganizationType | string | null | undefined,
+  locale?: unknown,
+): string {
+  const key = LEGAL_ORGANIZATION_LABEL_KEYS[value as LegalOrganizationType]
+  return key ? translate(locale, key) : String(value ?? '')
+}
+
+export const LEGAL_ORGANIZATION_LABELS: Record<LegalOrganizationType, string> = Object.fromEntries(
+  LEGAL_ORGANIZATION_TYPES.map((value) => [value, organizationTypeLabel(value, 'id')]),
+) as Record<LegalOrganizationType, string>
 
 export const LEGAL_ROLE_VALUES_BY_ORGANIZATION = {
   lawfirm: [
@@ -375,21 +410,21 @@ export type TenantAccessEntry = {
   role?: TenantRole | null
   branch?: unknown
   branches?: unknown
-  webServiceRole?: string | null
   legalServiceRole?: string | null
-  catalogServiceRole?: string | null
-  webServiceScope?: ServiceScope | null
   legalServiceScope?: ServiceScope | null
-  catalogServiceScope?: ServiceScope | null
-  webServiceBranch?: unknown
   legalServiceBranch?: unknown
-  catalogServiceBranch?: unknown
 }
 
 export type ServiceGrant = {
-  role: ServiceRole
+  /** `owner`/`branch_manager` adalah wewenang turunan, bukan grant tersimpan. */
+  role: ServiceRole | 'owner' | 'branch_manager'
   scope: ServiceScope
   branchID: string | null
+}
+
+/** Wewenang Web Builder/E-Commerce yang diturunkan dari peran pengelola tenant. */
+export function isManagerServiceGrant(grant: ServiceGrant): boolean {
+  return grant.role === 'owner' || grant.role === 'branch_manager'
 }
 
 const ROLE_VALUES: readonly string[] = Object.values(ROLES)
@@ -474,8 +509,8 @@ export function isClient(user: any): boolean {
 }
 
 /**
- * Peran ruang kerja lama diturunkan dari `Users.role`. Dipakai hanya bila
- * pengguna belum memiliki `users.tenants[]` hasil migrasi.
+ * Penafsiran peran ruang kerja lama. Dipakai HANYA oleh skrip migrasi sekali
+ * jalan; runtime tidak boleh menurunkan keanggotaan dari `Users.role`.
  */
 export function legacyTenantRole(user: any): TenantRole | null {
   // Pengelola platform adalah operator platform. Di dalam ruang kerja ia hanya
@@ -484,7 +519,7 @@ export function legacyTenantRole(user: any): TenantRole | null {
   if (isSuperAdmin(user)) return null
   if (hasRole(user, ROLES.managing_partner)) return 'branch_manager'
   if (hasRole(user, ROLES.client)) return null
-  return 'member'
+  return null
 }
 
 export function getTenantAccessEntries(user: any): TenantAccessEntry[] {
@@ -493,9 +528,8 @@ export function getTenantAccessEntries(user: any): TenantAccessEntry[] {
   const rows = asArray<any>(user.tenants)
   if (rows.length > 0) {
     return rows.map((row) => {
-      const role = effectiveTenantRole({
-        tenantRole: row?.tenantRole ?? row?.role,
-      }) ?? legacyTenantRole(user) ?? 'member'
+      const role =
+        effectiveTenantRole({ tenantRole: row?.tenantRole ?? row?.role }) ?? 'member'
 
       return {
         tenant: row?.tenant ?? row,
@@ -503,21 +537,18 @@ export function getTenantAccessEntries(user: any): TenantAccessEntry[] {
         role,
         branch: row?.branch ?? null,
         branches: row?.branches ?? null,
-        webServiceRole: row?.webServiceRole,
         legalServiceRole: row?.legalServiceRole,
-        catalogServiceRole: row?.catalogServiceRole,
-        webServiceScope: row?.webServiceScope,
         legalServiceScope: row?.legalServiceScope,
-        catalogServiceScope: row?.catalogServiceScope,
-        webServiceBranch: row?.webServiceBranch,
         legalServiceBranch: row?.legalServiceBranch,
-        catalogServiceBranch: row?.catalogServiceBranch,
       }
     })
   }
 
+  // `tenantAccess` dipakai untuk baris sintetis impersonasi. Baris tanpa peran
+  // valid tetap jadi anggota, tetapi tidak pernah dianggap sebagai owner hanya
+  // karena role platformnya.
   return asArray<TenantAccessEntry>(user.tenantAccess).map((entry) => {
-    const role = effectiveTenantRole(entry) ?? legacyTenantRole(user) ?? 'member'
+    const role = effectiveTenantRole(entry) ?? 'member'
     return { ...entry, tenantRole: role, role }
   })
 }
@@ -738,7 +769,9 @@ export function getTenantRole(
     return 'member'
   }
 
-  return legacyTenantRole(user)
+  // Tanpa baris keanggotaan eksplisit, tidak ada peran ruang kerja. Role
+  // platform `member` tidak pernah menjadi jalan pintas ke tenant mana pun.
+  return null
 }
 
 export function isTenantOwner(user: any, tenantID?: string | null): boolean {
@@ -814,7 +847,7 @@ export function hasDuplicateServiceAssignments(entries: unknown): boolean {
   for (const entry of asArray<TenantAccessEntry>(entries)) {
     const tenantID = entryTenantID(entry)
     if (!tenantID) continue
-    for (const service of SERVICE_MODULES) {
+    for (const service of GRANTABLE_SERVICE_MODULES) {
       const role = entry[SERVICE_ROLE_FIELDS[service]]
       if (role === null || role === undefined || role === '' || role === 'none') continue
       const key = `${tenantID}:${service}`
@@ -972,7 +1005,7 @@ export function canAssignTenantAccess(
     // Menuliskannya lagi akan membuat duplikat/wewenang yang tumpang tindih.
     const managerRow = assignedRole === 'owner' || assignedRole === 'branch_manager'
 
-    for (const service of SERVICE_MODULES) {
+    for (const service of GRANTABLE_SERVICE_MODULES) {
       const role = entry[SERVICE_ROLE_FIELDS[service]]
       if (role === null || role === undefined || role === '' || role === 'none') continue
       if (managerRow) return false
@@ -1038,30 +1071,22 @@ export function getClientProfileId(user: any): string | null {
 }
 
 /**
- * Peran global lama dipetakan ke peran kategori layanan hanya untuk data lawas
- * yang belum punya `users.tenants[]`.
+ * Pemetaan peran global lama HANYA untuk skrip migrasi sekali jalan. Runtime
+ * tidak memakai ini: `users.role = member` tidak boleh memberi grant otomatis.
  */
 function legacyServiceRole(user: any, module: ServiceModule): ServiceRole | null {
   const roles = getUserRoles(user) as string[]
 
   // Pengelola platform tidak lagi menerima peran layanan implisit. Wewenang di
   // ruang kerja berasal dari keanggotaan eksplisit atau sesi akses sementara.
-  if (module === 'legal-cases') {
-    for (const role of ['managing_partner', 'senior_associate', 'associate', 'paralegal', 'finance']) {
-      if (roles.includes(role)) return role as ServiceRole
-    }
-    return null
-  }
+  // Web Builder/E-Commerce tidak punya peran staf lagi; wewenangnya diwariskan
+  // dari `tenantRole`, jadi tidak ada yang perlu dipetakan dari role platform.
+  if (module !== 'legal-cases') return null
 
-  if (module === 'web-builder') {
-    return roles.includes(ROLES.member) || LEGACY_ROLE_SET.some((role) => roles.includes(role as Role))
-      ? 'editor'
-      : null
+  for (const role of ['managing_partner', 'senior_associate', 'associate', 'paralegal', 'finance']) {
+    if (roles.includes(role)) return role as ServiceRole
   }
-
-  return roles.includes(ROLES.member) || LEGACY_ROLE_SET.some((role) => roles.includes(role as Role))
-    ? 'marketing'
-    : null
+  return null
 }
 
 /** Turunan peran kategori lama, dipakai skrip migrasi. */
@@ -1069,7 +1094,7 @@ export function getLegacyServiceRoleForRole(role: unknown, module: ServiceModule
   return legacyServiceRole({ role }, module)
 }
 
-function branchGrants(role: ServiceRole, values: unknown[]): ServiceGrant[] {
+function branchGrants(role: ServiceGrant['role'], values: unknown[]): ServiceGrant[] {
   const ids = [...new Set(values.map(toID).filter((id): id is string => Boolean(id)))]
   return ids.map((branchID) => ({ role, scope: 'branch', branchID }))
 }
@@ -1093,64 +1118,64 @@ export function getUserServiceGrants(
 ): ServiceGrant[] {
   if (!user) return []
 
-  // Pengelola platform tidak lagi menerima pemberian otomatis. Keanggotaan
-  // eksplisit (atau baris akses sementara yang disuntikkan `afterRead`) yang
-  // menentukan wewenangnya.
-  const field = SERVICE_ROLE_FIELDS[module]
+  // Pengelola platform tidak menerima wewenang otomatis. Keanggotaan eksplisit
+  // (atau baris sintetis sesi impersonasi) yang menentukan wewenangnya.
+  if (!hasExplicitTenantRows(user) || !tenantID) return []
 
-  if (hasExplicitTenantRows(user)) {
-    if (!tenantID) return []
+  const entries = getTenantEntries(user, tenantID)
+  const grants: ServiceGrant[] = []
 
-    const grants: ServiceGrant[] = []
-    for (const entry of getTenantEntries(user, tenantID)) {
+  if ((MANAGED_SERVICE_MODULES as readonly string[]).includes(module)) {
+    // Web Builder dan E-Commerce: wewenang melekat pada jabatan pengelola,
+    // bukan pada field grant tersimpan. `isTenantManager()` sengaja tidak
+    // dipakai karena itu juga membenarkan superadmin di tenant mana pun.
+    for (const entry of entries) {
       const tenantRole = effectiveTenantRole(entry)
       if (tenantRole === 'owner') {
-        grants.push({ role: MANAGER_SERVICE_ROLES[module], scope: 'tenant', branchID: null })
-        continue
+        grants.push({ role: 'owner', scope: 'tenant', branchID: null })
+      } else if (tenantRole === 'branch_manager') {
+        grants.push(...branchGrants('branch_manager', entryBranchIDs(entry)))
       }
-      if (tenantRole === 'branch_manager') {
-        grants.push(
-          ...branchGrants(MANAGER_SERVICE_ROLES[module], entryBranchIDs(entry)),
-        )
-        continue
-      }
-
-      const explicit = entry[field]
-      if (
-        typeof explicit !== 'string' ||
-        !(SERVICE_ROLE_VALUES[module] as readonly string[]).includes(explicit) ||
-        explicit === 'none'
-      ) {
-        continue
-      }
-
-      const role = explicit as ServiceRole
-      if (entry[SERVICE_SCOPE_FIELDS[module]] !== 'branch') {
-        grants.push({ role, scope: 'tenant', branchID: null })
-        continue
-      }
-
-      grants.push(
-        ...branchGrants(role, [
-          entry[SERVICE_BRANCH_FIELDS[module]],
-          ...entryBranchIDs(entry),
-        ]),
-      )
     }
     return filterImpersonationGrants(user, module, grants)
   }
 
-  const explicit = (user as Record<string, unknown>)[field]
-  const role =
-    typeof explicit === 'string' && (SERVICE_ROLE_VALUES[module] as readonly string[]).includes(explicit) && explicit !== 'none'
-      ? (explicit as ServiceRole)
-      : legacyServiceRole(user, module)
+  const grantableModule = module as GrantableServiceModule
+  const field = SERVICE_ROLE_FIELDS[grantableModule]
+  const scopeField = SERVICE_SCOPE_FIELDS[grantableModule]
+  const branchField = SERVICE_BRANCH_FIELDS[grantableModule]
 
-  return filterImpersonationGrants(
-    user,
-    module,
-    role ? [{ role, scope: 'tenant', branchID: null }] : [],
-  )
+  for (const entry of entries) {
+    const tenantRole = effectiveTenantRole(entry)
+
+    if (tenantRole === 'owner') {
+      grants.push({ role: 'managing_partner', scope: 'tenant', branchID: null })
+      continue
+    }
+    if (tenantRole === 'branch_manager') {
+      grants.push(...branchGrants('managing_partner', entryBranchIDs(entry)))
+      continue
+    }
+
+    const explicit = entry[field]
+    if (
+      typeof explicit !== 'string' ||
+      !(SERVICE_ROLE_VALUES[grantableModule] as readonly string[]).includes(explicit) ||
+      explicit === 'none'
+    ) {
+      continue
+    }
+
+    const role = explicit as ServiceRole
+    if (entry[scopeField] !== 'branch') {
+      grants.push({ role, scope: 'tenant', branchID: null })
+      continue
+    }
+
+    grants.push(...branchGrants(role, [entry[branchField], ...entryBranchIDs(entry)]))
+  }
+
+  return filterImpersonationGrants(user, module, grants)
 }
 
 /** Cabang yang terlihat untuk satu modul layanan. `null` = semua cabang. */
@@ -1197,7 +1222,7 @@ export function getUserServiceRole(
   module: ServiceModule,
   tenantID?: string | null,
   branchID?: string | null,
-): ServiceRole | null {
+): ServiceGrant['role'] | null {
   return getUserServiceGrant(user, module, tenantID, branchID)?.role ?? null
 }
 
@@ -1290,6 +1315,32 @@ export function hasRequestServiceRole(
   })
 }
 
+/** Pemeriksaan Web Builder/E-Commerce: wewenang pengelola tenant yang sah. */
+export function hasManagerServiceRoleForTenant(
+  user: unknown,
+  module: ServiceModule,
+  tenantID?: string | null,
+  branchID?: string | null,
+): boolean {
+  if (!(MANAGED_SERVICE_MODULES as readonly string[]).includes(module)) return false
+
+  return getUserServiceGrants(user, module, tenantID).some((grant) => {
+    if (!isManagerServiceGrant(grant)) return false
+    if (grant.scope === 'tenant') return true
+    return branchID !== null && branchID !== undefined && grant.branchID === String(branchID)
+  })
+}
+
+export function hasRequestManagerServiceRole(req: any, module: ServiceModule): boolean {
+  if (!req?.user) return false
+  return hasManagerServiceRoleForTenant(
+    req.user,
+    module,
+    getRequestTenantID(req),
+    getRequestBranchID(req),
+  )
+}
+
 /**
  * Versi ketat untuk peran dengan akses terbatas. Pengelola platform/pengelola
  * tidak dianggap memiliki peran ini hanya karena helper normal memberi mereka
@@ -1300,24 +1351,28 @@ export function hasExactRequestServiceRole(
   module: ServiceModule,
   ...roles: readonly string[]
 ): boolean {
-  if (!req?.user || isSuperAdmin(req.user) || roles.length === 0) return false
+  if (
+    !req?.user ||
+    isSuperAdmin(req.user) ||
+    roles.length === 0 ||
+    (MANAGED_SERVICE_MODULES as readonly string[]).includes(module)
+  ) {
+    return false
+  }
 
   const tenantID = getRequestTenantID(req)
   if (!tenantID) return false
   const branchID = getRequestBranchID(req)
-  const field = SERVICE_ROLE_FIELDS[module]
+  const field = SERVICE_ROLE_FIELDS[module as GrantableServiceModule]
 
   return getTenantEntries(req.user, tenantID).some((entry) => {
     const role = entry[field]
     if (typeof role !== 'string' || !roles.includes(role)) return false
 
-    if (entry[SERVICE_SCOPE_FIELDS[module]] !== 'branch') return true
+    if (entry.legalServiceScope !== 'branch') return true
     if (branchID === null || branchID === undefined) return false
 
-    const allowedBranches = [
-      entry[SERVICE_BRANCH_FIELDS[module]],
-      ...entryBranchIDs(entry),
-    ].map(toID)
+    const allowedBranches = [entry.legalServiceBranch, ...entryBranchIDs(entry)].map(toID)
     return allowedBranches.includes(String(branchID))
   })
 }

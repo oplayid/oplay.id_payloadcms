@@ -3,7 +3,9 @@ import { cache } from 'react'
 import { getPayload, type Where } from 'payload'
 import config from '@payload-config'
 import type { Page, Tenant } from '@/payload-types'
+import { relationID } from '@/lib/platform/ids'
 import { getThemeData } from './getTheme'
+import { themeRefValue } from './themeRef'
 import {
   DEFAULT_LOCALE,
   buildPublicPath,
@@ -27,6 +29,8 @@ export type PageLayoutData = {
   tenant: Tenant
   /** ID tenant, dipakai blok yang perlu query konten tenant ini. */
   tenantID: string
+  /** ID cabang dokumen, dipakai untuk membatasi preview grant bercakupan cabang. */
+  branchID?: string | null
   site: SiteContext
   theme: Record<string, any>
   favicon: string
@@ -266,21 +270,11 @@ export const getPageForRequest = cache(
 
     const tenant = site.tenant as Tenant & {
       favicon?: string | null
-      themePreset?: string | null
     }
 
-    const rawThemePreset = (page as { themePreset?: unknown }).themePreset
-    let themeValue: string | null = null
-    if (typeof rawThemePreset === 'object' && rawThemePreset !== null) {
-      themeValue = (rawThemePreset as { id?: string }).id || null
-    } else if (typeof rawThemePreset === 'string') {
-      themeValue = rawThemePreset
-    }
-    if (!themeValue) {
-      themeValue = (tenant.themePreset as string | null | undefined) || null
-    }
-
-    const theme = await getThemeData(themeValue)
+    const theme = await getThemeData(
+      themeRefValue(page.themePreset) ?? themeRefValue(tenant.themePreset),
+    )
     const meta = (page.meta || page.seoMetadata || {}) as PageLayoutData['meta']
     const { canonicalURL, alternateURLs } = buildCanonicalURLs({
       site,
@@ -307,6 +301,7 @@ export const getPageForRequest = cache(
       page,
       tenant,
       tenantID: tenant.id,
+      branchID: relationID(page.branch),
       site,
       theme,
       favicon: faviconFromTenant(tenant),

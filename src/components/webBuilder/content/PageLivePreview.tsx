@@ -7,22 +7,11 @@ import SiteShell from '@/components/webBuilder/SiteShell'
 import { getComponentRegistryClientMap } from '@/components/webBuilder/componentRegistryClient'
 import type { Page } from '@/payload-types'
 import type { LayoutMode, PageLayoutData } from '@/lib/webbuilder/pageBuilder'
+import { themeRefValue } from '@/lib/webbuilder/themeRef'
 import { isRootTenant } from '@/lib/webbuilder/tenantIdentity'
 import { getServerURL } from '@/lib/webbuilder/urls'
 
-type ThemePresetRef = Page['themePreset']
 type ThemeData = Record<string, unknown>
-
-function themePresetValue(ref: ThemePresetRef): string | null {
-  if (!ref) return null
-  if (typeof ref === 'string') return ref
-  if (typeof ref === 'object' && 'id' in ref && ref.id) return String(ref.id)
-  return null
-}
-
-function themePresetKey(ref: ThemePresetRef): string | null {
-  return themePresetValue(ref)
-}
 
 async function fetchThemeData(preset: string, serverURL: string): Promise<ThemeData | null> {
   const base = serverURL.replace(/\/+$/, '')
@@ -91,16 +80,16 @@ export default function PageLivePreview({ initialData }: { initialData: PageLayo
   )
 
   const initialPresetKey = useMemo(
-    () => themePresetKey(initialData.page.themePreset),
+    () => themeRefValue(initialData.page.themePreset),
     [initialData.page.themePreset],
   )
 
-  const tenantPreset =
-    (initialData.tenant as typeof initialData.tenant & { themePreset?: string | null }).themePreset ||
-    null
-  const livePreset = themePresetValue(livePage.themePreset)
+  const tenantPreset = themeRefValue(
+    (initialData.tenant as { themePreset?: unknown }).themePreset,
+  )
+  const livePreset = themeRefValue(livePage.themePreset)
   const effectivePreset = livePreset || tenantPreset
-  const effectivePresetKey = themePresetKey(livePage.themePreset) ?? tenantPreset ?? ''
+  const effectivePresetKey = livePreset ?? tenantPreset ?? ''
 
   useEffect(() => {
     if (effectivePresetKey === initialPresetKey) return

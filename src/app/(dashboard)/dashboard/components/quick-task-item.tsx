@@ -5,6 +5,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
+
 import { quickUpdateAction } from '../actions'
 import { useToast } from './toast'
 
@@ -22,6 +25,7 @@ export function QuickTaskItem({
   done: boolean
 }) {
   const router = useRouter()
+  const locale = useAppLocale()
   const { notify } = useToast()
   const [busy, setBusy] = useState(false)
   const [complete, setComplete] = useState(done)
@@ -35,14 +39,16 @@ export function QuickTaskItem({
       return
     }
     setComplete(!complete)
-    notify(complete ? 'Tugas dikembalikan ke belum dimulai.' : 'Tugas ditandai selesai.')
+    notify(
+      translate(locale, complete ? 'dashboard.home.tasks.markedTodo' : 'dashboard.home.tasks.markedDone'),
+    )
     router.refresh()
   }
 
   return (
     <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
       <button
-        aria-label={complete ? 'Tandai belum selesai' : 'Tandai selesai'}
+        aria-label={translate(locale, complete ? 'dashboard.home.tasks.markTodo' : 'dashboard.home.tasks.markDone')}
         className={`app-focus-ring mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
           complete
             ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'

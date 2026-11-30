@@ -1,7 +1,9 @@
 import { redirect } from 'next/navigation'
 
 import { isSuperAdmin } from '@/access'
+import { translate } from '@/i18n/messages'
 import { getPayloadClient, getSessionUser } from '@/lib/legal/auth'
+import { getServerAppLocale } from '@/lib/serverLocale'
 
 import { ImpersonationPanel } from './components/impersonation-panel'
 
@@ -17,6 +19,7 @@ function asID(value: unknown): string | null {
 }
 
 export default async function ImpersonationPage() {
+  const locale = await getServerAppLocale()
   const user = await getSessionUser()
   if (!user || !isSuperAdmin(user)) redirect('/dashboard')
 
@@ -40,14 +43,13 @@ export default async function ImpersonationPage() {
     <div className="space-y-5">
       <header>
         <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
-          Platform / Control Plane
+          {translate(locale, 'dashboard.nav.groups.platform')}
         </p>
         <h2 className="mt-1 text-lg font-semibold text-zinc-950 dark:text-zinc-50">
-          Impersonasi Tenant
+          {translate(locale, 'dashboard.nav.items.impersonation')}
         </h2>
         <p className="mt-1 max-w-3xl text-xs text-zinc-500">
-          Gunakan hanya untuk dukungan terbatas. Sesi tidak menjadikan superadmin sebagai owner
-          tenant, tidak melewati modul yang tidak diaktifkan, dan otomatis berhenti maksimal 24 jam.
+          {translate(locale, 'dashboard.impersonation.pageDescription')}
         </p>
       </header>
 

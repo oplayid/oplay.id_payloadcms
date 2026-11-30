@@ -1,15 +1,18 @@
 import type { AppLocale } from '../locales'
 import { normalizeAppLocale } from '../locales'
-import { enMessages } from './en'
-import { idMessages } from './id'
+import {
+  catalog,
+  idMessages,
+  type Messages,
+} from '../catalog'
 
-/** Struktur katalog Bahasa Indonesia adalah sumber kebenaran tipe. */
-export type Messages = typeof idMessages
-
-export const messages: Record<AppLocale, Messages> = {
-  id: idMessages,
-  en: enMessages,
-}
+export {
+  catalog,
+  catalog as messages,
+  enMessages,
+  idMessages,
+  type Messages,
+} from '../catalog'
 
 type MessagePath<T, Prefix extends string = ''> = {
   [K in keyof T & string]: T[K] extends string
@@ -45,7 +48,7 @@ export function translate(
   variables?: MessageVariables,
 ): string {
   const normalized = normalizeAppLocale(locale)
-  const value = resolve(messages[normalized], key)
+  const value = resolve(catalog[normalized], key)
   const fallback = resolve(idMessages, key)
   const template = typeof value === 'string' ? value : typeof fallback === 'string' ? fallback : key
   return interpolate(template, variables)
@@ -53,5 +56,13 @@ export function translate(
 
 /** Katalog aktif untuk locale tertentu, berguna untuk pemetaan label statis. */
 export function getMessages(locale: unknown): Messages {
-  return messages[normalizeAppLocale(locale)]
+  return catalog[normalizeAppLocale(locale)]
+}
+
+/** Label Payload `{ id, en }` yang sumbernya tetap satu katalog. */
+export function localizedLabel(key: MessageKey): Record<AppLocale, string> {
+  return {
+    id: translate('id', key),
+    en: translate('en', key),
+  }
 }

@@ -36,7 +36,7 @@ export default function LoginForm({ initialError = '', redirectTo, branding }: L
         <ThemeToggle />
       </div>
 
-      <div className="relative w-full max-w-[420px]">
+      <div className="relative w-full max-w-105">
         <div className="mb-6 flex items-center gap-3">
           <TenantLogo
             branding={branding}
@@ -63,7 +63,10 @@ export default function LoginForm({ initialError = '', redirectTo, branding }: L
               {redirectTo ? <input name="redirect" type="hidden" value={redirectTo} /> : null}
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-zinc-700 dark:text-zinc-300" htmlFor="field-email">
+                <Label
+                  className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  htmlFor="field-email"
+                >
                   Email
                 </Label>
                 <div className="relative">
@@ -125,7 +128,10 @@ export default function LoginForm({ initialError = '', redirectTo, branding }: L
             </form>
 
             <div className="relative">
-              <span aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-zinc-200 dark:border-zinc-800" />
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 top-1/2 border-t border-zinc-200 dark:border-zinc-800"
+              />
               <div className="relative flex justify-center">
                 <span className="bg-white px-2 text-[10px] font-medium uppercase tracking-widest text-zinc-400 dark:bg-[#111113]">
                   atau

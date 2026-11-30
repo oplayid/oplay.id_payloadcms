@@ -3,7 +3,7 @@ import type { User } from '@/payload-types'
 
 import {
   getUserTenantIDs as getTenantIDsFromRoles,
-  hasRequestServiceRole,
+  hasRequestManagerServiceRole,
   isRequestTenantOwner,
 } from '@/access/legal/roles'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
@@ -82,11 +82,11 @@ export const tenantContentScope: Access = ({ req }) =>
 export const authenticated: Access = ({ req }) => Boolean(req.user)
 
 /**
- * Web Builder punya satu role layanan: `editor`. Manager utama/manager cabang
- * otomatis mendapatkan role ini pada scope mereka masing-masing.
+ * Web Builder tidak punya peran staf. Wewenangnya melekat pada `owner` dan
+ * `branch_manager` sesuai cakupannya, bukan pada grant tersimpan.
  */
 export const webEditorAccess: Access = ({ req }) =>
-  hasRequestServiceRole(req, 'web-builder', 'editor')
+  hasRequestManagerServiceRole(req, 'web-builder')
 
 /**
  * Aset shared dipakai lintas core. Sesi impersonasi dengan scope layanan boleh
@@ -94,20 +94,20 @@ export const webEditorAccess: Access = ({ req }) =>
  */
 export const sharedAssetEditorAccess: Access = ({ req }) =>
   impersonationAllowsControlPlane(req.user) &&
-  hasRequestServiceRole(req, 'web-builder', 'editor')
+  hasRequestManagerServiceRole(req, 'web-builder')
 
 /** Konfigurasi tenant (identitas/redirect) hanya untuk superadmin/owner tenant. */
 export const webOwnerAccess: Access = ({ req }) =>
   impersonationAllowsControlPlane(req.user) && isRequestTenantOwner(req)
 
-/** E-Commerce punya satu role layanan: `marketing`, termasuk inquiry. */
+/** E-Commerce mengikuti peran pengelola tenant yang sama, termasuk inquiry. */
 export const catalogEditorAccess: Access = ({ req }) =>
-  hasRequestServiceRole(req, 'ecommerce-catalog', 'marketing')
+  hasRequestManagerServiceRole(req, 'ecommerce-catalog')
 
 /** Alias kompatibilitas; inquiries kini memakai role marketing yang sama. */
 export const catalogOwnerAccess: Access = catalogEditorAccess
 
 export const superAdminFieldOnly: FieldAccess = ({ req }) =>
-  isSuperAdmin(req.user as User | null)
+  isSuperAdmin(req.user as User | null) && impersonationAllowsControlPlane(req.user)
 
 export const authenticatedFieldOnly: FieldAccess = ({ req }) => Boolean(req.user)

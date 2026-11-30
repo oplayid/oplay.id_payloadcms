@@ -1,3 +1,4 @@
+import { localizedLabel } from '@/i18n/messages'
 import type { Field, PayloadRequest, Where } from 'payload'
 
 type RequestWithTenant = PayloadRequest & {
@@ -58,11 +59,10 @@ export const branchField: Field = {
   type: 'relationship',
   relationTo: 'branches',
   saveToJWT: false,
-  label: 'Cabang',
+  label: localizedLabel('admin.fields.branch.label'),
   admin: {
     position: 'sidebar',
-    description:
-      'Cabang/subdomain yang memiliki dokumen ini. Kosong = domain utama / seluruh cabang.',
+    description: localizedLabel('admin.fields.branch.description'),
   },
   filterOptions: async ({ req }) => {
     const tenantID = getRequestTenantID(req)

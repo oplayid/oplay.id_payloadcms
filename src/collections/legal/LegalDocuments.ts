@@ -9,7 +9,9 @@ import {
   isClient,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import { clientPortalRelatedWhere } from '@/lib/legal/portalAccessTokens'
 import {
   legalMatterFilterOptions,
   legalUserFilterOptions,
@@ -50,12 +52,12 @@ const canReadDocuments: Access = ({ req }): AccessResult => {
     const clientProfileId = getClientProfileId(user)
 
     if (clientProfileId) {
-      return {
+      return clientPortalRelatedWhere(user, {
         and: [
           { isSharedWithClient: { equals: true } },
           { 'matter.client': { equals: clientProfileId } },
         ],
-      }
+      })
     }
   }
 
@@ -105,7 +107,7 @@ export const LegalDocuments: CollectionConfig = {
         'court_decision',
         'contract',
         'correspondence',
-      ],
+      ].map((value) => ({ value, label: localizedFieldLabel(value) })),
     },
     {
       name: 'documentNumber',

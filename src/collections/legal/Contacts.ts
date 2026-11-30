@@ -10,6 +10,7 @@ import {
   isRequestLegalAssignment,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 
 const manageContactsAccess: Access = ({ req }) => canRequestManageMatters(req)
@@ -48,12 +49,18 @@ export const Contacts: CollectionConfig = {
     {
       name: 'entityType',
       type: 'select',
-      options: ['individual', 'corporation', 'government_institution'],
+      options: ['individual', 'corporation', 'government_institution'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     {
       name: 'category',
       type: 'select',
-      options: ['client', 'opposing_party', 'witness', 'court_official', 'notary'],
+      options: ['client', 'opposing_party', 'witness', 'court_official', 'notary'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     { name: 'identityNumber', type: 'text', index: true },
     { name: 'email', type: 'email' },

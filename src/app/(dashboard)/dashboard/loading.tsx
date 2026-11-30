@@ -1,11 +1,16 @@
+import { translate } from '@/i18n/messages'
+import { getServerAppLocale } from '@/lib/serverLocale'
+
 function Block({ className }: { className?: string }) {
   return <div className={`app-skeleton rounded-lg ${className ?? ''}`} />
 }
 
-export default function DashboardLoading() {
+export default async function DashboardLoading() {
+  const locale = await getServerAppLocale()
+
   return (
     <div aria-busy="true" className="space-y-4" role="status">
-      <span className="sr-only">Memuat ruang kerja…</span>
+      <span className="sr-only">{translate(locale, 'dashboard.shell.loadingWorkspace')}</span>
 
       <div className="flex items-end justify-between gap-4 py-2">
         <div className="space-y-2">
@@ -16,7 +21,7 @@ export default function DashboardLoading() {
         <Block className="h-9 w-52" />
       </div>
 
-      <section aria-label="Memuat indikator" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label={translate(locale, 'dashboard.home.aria.loadingIndicators')} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[0, 1, 2, 3].map((item) => (
           <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111113]" key={item}>
             <div className="flex items-center justify-between">

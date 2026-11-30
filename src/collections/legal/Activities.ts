@@ -10,6 +10,7 @@ import {
   hasRequestServiceRole,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import { lockActivityRate } from '@/hooks/legal/lockActivityRate'
 import {
@@ -179,7 +180,7 @@ export const Activities: CollectionConfig = {
         'legal_research',
         'correspondence',
         'administration',
-      ],
+      ].map((value) => ({ value, label: localizedFieldLabel(value) })),
     },
     {
       name: 'description',
@@ -200,14 +201,20 @@ export const Activities: CollectionConfig = {
     {
       name: 'approvalStatus',
       type: 'select',
-      options: ['draft', 'submitted', 'approved', 'rejected'],
+      options: ['draft', 'submitted', 'approved', 'rejected'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'draft',
       access: { create: statusPersetujuanAccess, update: statusPersetujuanAccess },
     },
     {
       name: 'billingStatus',
       type: 'select',
-      options: ['unbilled', 'invoiced', 'paid'],
+      options: ['unbilled', 'invoiced', 'paid'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'unbilled',
       admin: {
         readOnly: true,

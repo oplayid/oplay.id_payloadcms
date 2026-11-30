@@ -2,8 +2,8 @@ import { adminGroupLabel } from '@/i18n/adminGroups'
 import { APIError, type Access, type CollectionConfig, type Where } from 'payload'
 
 import {
+  GRANTABLE_SERVICE_MODULES,
   SERVICE_MODULE_LABELS,
-  SERVICE_MODULES,
   SERVICE_ROLE_VALUES,
   canAssignServiceGrant,
   canManageTenant,
@@ -13,7 +13,7 @@ import {
   getTenantAccessEntries,
   isRequestTenantManager,
   isSuperAdmin,
-  type ServiceModule,
+  type GrantableServiceModule,
 } from '@/access/legal/roles'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { writeAuditLog } from '@/lib/platform/audit'
@@ -102,10 +102,10 @@ export const ServiceGrants: CollectionConfig = {
         next.tenant = tenantID
         next.user = userID
 
-        const serviceKey = (next.module ?? (originalDoc as Record<string, unknown>)?.module) as
-          | ServiceModule
-          | undefined
-        if (!serviceKey || !(SERVICE_MODULES as readonly unknown[]).includes(serviceKey)) {
+        const serviceKey = String(
+          next.module ?? (originalDoc as Record<string, unknown>)?.module ?? '',
+        ) as GrantableServiceModule
+        if (!(GRANTABLE_SERVICE_MODULES as readonly string[]).includes(serviceKey)) {
           throw new APIError('Layanan tidak dikenal.', 400)
         }
         next.module = serviceKey
@@ -135,7 +135,7 @@ export const ServiceGrants: CollectionConfig = {
           scope: next.scope ?? 'tenant',
           branchID,
           tenantInfo: tenant as never,
-        })
+        }, req.locale)
         if (!result.ok) throw new APIError(result.error, 403)
         next.scope = next.scope ?? 'tenant'
 
@@ -267,7 +267,7 @@ export const ServiceGrants: CollectionConfig = {
       name: 'module',
       type: 'select',
       required: true,
-      options: SERVICE_MODULES.map((value) => ({
+      options: GRANTABLE_SERVICE_MODULES.map((value) => ({
         label: SERVICE_MODULE_LABELS[value],
         value,
       })),

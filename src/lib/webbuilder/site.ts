@@ -73,7 +73,6 @@ type TenantWithSiteFields = Tenant & {
   }> | null
   defaultLayoutMode?: 'inherit' | 'canvas' | 'bare' | null
   favicon?: string | null
-  themePreset?: string | null
 }
 
 export function splitLocale(segments: string[]): { locale: Locale; segments: string[] } {

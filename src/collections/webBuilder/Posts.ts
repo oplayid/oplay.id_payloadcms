@@ -63,6 +63,7 @@ export const Posts: CollectionConfig = {
             : getRoutableListingPath('posts'),
           locale: locale?.code === 'en' ? 'en' : 'id',
           origin: getServerURL(),
+          branch: (doc as { branch?: unknown }).branch,
         })
       },
     },

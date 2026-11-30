@@ -244,7 +244,9 @@ test('manager cabang hanya dapat memilih role dan scope di cabangnya', async () 
   await selectForLabel(legalCard, 'Cabang akses').selectOption(fixtures.branchID)
 
   await branchManagerPage.getByRole('button', { name: 'Simpan' }).click()
-  await expect(branchManagerPage.locator('div[aria-live="polite"]')).toContainText(/berhasil disimpan/i)
+  await expect(branchManagerPage.locator('div[aria-live="polite"]')).toContainText(
+    /perubahan tersimpan/i,
+  )
 
   const updated = (await fixtures.payload.findByID({
     collection: 'users',
@@ -282,7 +284,9 @@ test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', as
 
   await superadminPage.locator('#field-legalOrganizationType').selectOption('lawfirm')
   await superadminPage.getByRole('button', { name: 'Simpan' }).click()
-  await expect(superadminPage.locator('div[aria-live="polite"]')).toContainText(/berhasil disimpan/i)
+  await expect(superadminPage.locator('div[aria-live="polite"]')).toContainText(
+    /perubahan tersimpan/i,
+  )
 
   const tenant = (await fixtures.payload.findByID({
     collection: 'tenants',
@@ -319,8 +323,20 @@ test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', as
 })
 
 test('REST katalog anonim hanya menampilkan produk yang ditandai publik', async ({ request }) => {
+  // Pembaca anonim tidak boleh memilih tenant lewat `payload-tenant`; host
+  // adalah satu-satunya sumber kebenaran untuk konten publik.
+  const serverURL = new URL(process.env.SERVER_URL || 'http://localhost:3000')
+  const tenant = (await fixtures.payload.findByID({
+    collection: 'tenants',
+    id: fixtures.tenantIDs.all,
+    depth: 0,
+    overrideAccess: true,
+  })) as unknown as { slug?: string }
+  const tenantHost = `${tenant.slug}.${serverURL.hostname}${
+    serverURL.port ? `:${serverURL.port}` : ''
+  }`
   const response = await request.get('/api/products?limit=20&depth=0', {
-    headers: { ...API_HEADERS, 'payload-tenant': fixtures.tenantIDs.all },
+    headers: { ...API_HEADERS, Host: tenantHost },
   })
   expect(response.status()).toBe(200)
 

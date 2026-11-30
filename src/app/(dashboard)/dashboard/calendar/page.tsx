@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { canAccessService, isLegalInternRole } from '@/access/legal/roles'
+import { translate } from '@/i18n/messages'
 import { getPayloadClient, requireInternalUser } from '@/lib/legal/auth'
 import { relationLabel } from '@/lib/legal/dashboard'
 import { statusLabel } from '@/lib/legal/formatters'
@@ -46,6 +47,7 @@ export default async function CalendarPage({ searchParams }: Props) {
     collection: 'dockets',
     depth: 1,
     limit: 500,
+    locale: context.locale,
     overrideAccess: false,
     req: context.req,
     sort: 'startDateTime',
@@ -69,9 +71,9 @@ export default async function CalendarPage({ searchParams }: Props) {
     location: String(docket.location ?? ''),
     matter: relationLabel(docket.matter),
     time: String(docket.startDateTime ?? ''),
-    title: String(docket.title ?? 'Acara'),
+    title: String(docket.title ?? translate(context.locale, 'dashboard.calendar.eventFallback')),
     type: String(docket.eventType ?? ''),
-    typeLabel: statusLabel(String(docket.eventType ?? '')),
+    typeLabel: statusLabel(String(docket.eventType ?? ''), context.locale),
   }))
 
   return (

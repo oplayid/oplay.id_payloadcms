@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 import type { Tenant } from '@/payload-types'
 import { isSuperAdmin } from '@/access'
+import { themeRefID, themeRefValue } from './themeRef'
 
 /**
  * Menyalin isi sebuah template ke tenant: halaman, navbar, footer, dan tema.
@@ -25,7 +26,7 @@ export type TemplateLike = {
   id: string
   name?: string | null
   slug?: string | null
-  themePreset?: string | { id: string; slug?: string | null } | null
+  themePreset?: unknown
   defaultLayoutMode?: 'inherit' | 'canvas' | 'bare' | null
   navigation?: Record<string, unknown> | null
   footer?: Record<string, unknown> | null
@@ -290,31 +291,33 @@ export async function applyTemplateToTenant({
     tenantData.footer = resolvePageSlugs(stripIds(template.footer), slugToID)
   }
 
-  // Template menyimpan relasi ke Themes, sedangkan tenant menyimpan slug tema
-  // sebagai text. Resolve dulu ke slug agar nilai yang ditulis valid.
+  // Template dan tenant sama-sama memakai relasi ke Themes. Yang ditulis ke
+  // tenant harus ID dokumen; slug lama tetap diterima dan diterjemahkan.
   const themeRef = template.themePreset
-  let themeSlug: string | null = null
+  let themeID: string | null = themeRefID(themeRef)
 
-  if (themeRef && typeof themeRef === 'object') {
-    themeSlug = themeRef.slug || themeRef.id
-  } else if (themeRef) {
-    try {
-      const theme = (await payload.findByID({
-        collection: 'themes',
-        id: themeRef,
-        depth: 0,
-        overrideAccess: true,
-        req,
-      })) as { slug?: string | null } | null
-      themeSlug = theme?.slug || themeRef
-    } catch {
-      themeSlug = themeRef
+  if (!themeID) {
+    const fallbackKey = themeRefValue(themeRef)
+    if (fallbackKey) {
+      try {
+        const found = await payload.find({
+          collection: 'themes',
+          where: { slug: { equals: fallbackKey } },
+          limit: 1,
+          depth: 0,
+          overrideAccess: true,
+          req,
+        })
+        themeID = found.docs[0]?.id || null
+      } catch {
+        themeID = null
+      }
     }
   }
 
-  const currentTheme = typeof tenant.themePreset === 'string' ? tenant.themePreset : null
-  if (themeSlug && (overwrite || !currentTheme)) {
-    tenantData.themePreset = themeSlug
+  const currentTheme = themeRefValue(tenant.themePreset)
+  if (themeID && (overwrite || !currentTheme)) {
+    tenantData.themePreset = themeID
   }
 
   if (Object.keys(tenantData).length > 0) {

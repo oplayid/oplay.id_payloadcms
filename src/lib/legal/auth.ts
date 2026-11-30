@@ -6,7 +6,10 @@ import { redirect } from 'next/navigation'
 import { getPayload } from 'payload'
 
 import { getClientProfileId } from '@/access/legal/roles'
+import type { AppLocale } from '@/i18n/locales'
 import { ADMIN_GATE_COOKIE, LOGIN_GATE_COOKIE } from '@/lib/authFlow'
+import { PORTAL_SESSION_COOKIE } from '@/lib/legal/portalAccessTokens'
+import { resolvePortalSessionUser } from '@/lib/legal/portalGrants'
 
 /**
  * Bentuk minimal pengguna yang dipakai antarmuka. Kami sengaja tidak mengimpor
@@ -19,25 +22,19 @@ export type SessionUser = {
   name?: string
   /** Identitas platform: superadmin | member | client. */
   role?: string
-  /** Keanggotaan tenant + role tenant + role per layanan (row fields plugin). */
+  /** Keanggotaan tenant + role tenant + role layanan Legal (row fields plugin). */
   tenants?: Array<{
     tenant?: unknown
     tenantRole?: string
-    webServiceRole?: string
     legalServiceRole?: string
-    catalogServiceRole?: string
   }>
   /** Alias lama untuk test doubles/migrasi. */
   tenantAccess?: Array<{
     tenant?: unknown
     role?: string
-    webServiceRole?: string
     legalServiceRole?: string
-    catalogServiceRole?: string
   }>
-  webServiceRole?: string
   legalServiceRole?: string
-  catalogServiceRole?: string
   [key: string]: unknown
 }
 
@@ -53,7 +50,16 @@ export async function getPayloadClient(): Promise<any> {
 export async function getSessionUser(): Promise<SessionUser | null> {
   const payload = await getPayloadClient()
   const { user } = await payload.auth({ headers: await headers() })
-  return (user as SessionUser | null | undefined) ?? null
+  if (user) return user as SessionUser
+
+  // Klien tanpa akun platform memakai cookie sesi grant. Sesi ini tetap
+  // divalidasi ke koleksi grant pada tiap request, termasuk status perkara.
+  const cookieStore = await cookies()
+  const portalUser = await resolvePortalSessionUser(
+    payload,
+    cookieStore.get(PORTAL_SESSION_COOKIE)?.value,
+  )
+  return (portalUser as SessionUser | null | undefined) ?? null
 }
 
 export async function requireClientUser(): Promise<SessionUser> {
@@ -82,12 +88,13 @@ export async function requireWorkspaceUser(): Promise<SessionUser> {
   return user
 }
 
-export async function getClientMatters(user: SessionUser) {
+export async function getClientMatters(user: SessionUser, locale?: AppLocale) {
   const payload = await getPayloadClient()
 
   return payload.find({
     collection: 'matters',
     depth: 1,
+    locale,
     overrideAccess: false,
     sort: '-createdAt',
     user,
@@ -97,13 +104,14 @@ export async function getClientMatters(user: SessionUser) {
   })
 }
 
-export async function getClientInvoices(user: SessionUser) {
+export async function getClientInvoices(user: SessionUser, locale?: AppLocale) {
   const payload = await getPayloadClient()
 
   return payload.find({
     collection: 'invoices',
     depth: 1,
     limit: 100,
+    locale,
     overrideAccess: false,
     sort: '-issueDate',
     user,
@@ -116,13 +124,14 @@ export async function getClientInvoices(user: SessionUser) {
   })
 }
 
-export async function getClientDockets(user: SessionUser) {
+export async function getClientDockets(user: SessionUser, locale?: AppLocale) {
   const payload = await getPayloadClient()
 
   return payload.find({
     collection: 'dockets',
     depth: 1,
     limit: 100,
+    locale,
     overrideAccess: false,
     sort: 'startDateTime',
     user,
@@ -137,4 +146,5 @@ export async function logoutUser(): Promise<void> {
   cookieStore.delete('payload-token')
   cookieStore.delete(LOGIN_GATE_COOKIE)
   cookieStore.delete(ADMIN_GATE_COOKIE)
+  cookieStore.delete(PORTAL_SESSION_COOKIE)
 }

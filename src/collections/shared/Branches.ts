@@ -1,24 +1,28 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
+import { localizedLabel, translate } from '@/i18n/messages'
 import { APIError, type CollectionConfig } from 'payload'
 import { sharedAssetEditorAccess } from '@/access'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
+import { publicBranchReadWhere } from '@/lib/platform/publicRead'
 import { emitServiceEvent } from '@/platform/events'
 
 export const Branches: CollectionConfig = {
   slug: 'branches',
   labels: {
-    singular: 'Cabang',
-    plural: 'Cabang',
+    singular: localizedLabel('dashboard.nav.items.branches'),
+    plural: localizedLabel('dashboard.nav.items.branches'),
   },
   admin: {
     group: adminGroupLabel('shared'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'city', 'isMainBranch', 'tenant'],
-    description: 'Cabang/kantor tenant (mis. Kantor Pusat dan cabang wilayah).',
+    description: localizedLabel('admin.collections.branches.description'),
   },
   access: {
     // Frontend/server block memakai overrideAccess dengan filter eksplisit.
-    // REST publik tetap dibatasi pada cabang yang ditandai untuk website.
-    read: ({ req }) => (req.user ? true : { showOnWebsite: { equals: true } }),
+    // REST anonim dibatasi pada tenant dari Host dan cabang yang ditandai untuk
+    // website; tanpa Host yang dikenal, akses ditolak.
+    read: async ({ req }) => (req.user ? true : publicBranchReadWhere(req)),
     create: sharedAssetEditorAccess,
     update: sharedAssetEditorAccess,
     delete: sharedAssetEditorAccess,
@@ -32,7 +36,7 @@ export const Branches: CollectionConfig = {
         const name =
           typeof next.name === 'string' ? next.name.trim() : typeof original.name === 'string' ? original.name : ''
         if (!name) {
-          throw new APIError('Nama cabang wajib diisi.', 400)
+          throw new APIError(translate(req?.locale, 'errors.branchNameRequired'), 400)
         }
         next.name = name
         const tenantRef = next.tenant ?? original.tenant
@@ -41,7 +45,7 @@ export const Branches: CollectionConfig = {
             ? (tenantRef as { id?: string }).id
             : (tenantRef as string | undefined)
         if (!tenantID) {
-          throw new APIError('Tenant wajib dipilih untuk cabang.', 400)
+          throw new APIError(translate(req?.locale, 'errors.branchTenantRequired'), 400)
         }
         return next
       },
@@ -74,45 +78,45 @@ export const Branches: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Cabang',
+      label: localizedFieldLabel('name'),
     },
     {
       name: 'slug',
       type: 'text',
-      label: 'Slug',
+      label: localizedFieldLabel('slug'),
       admin: {
-        description: 'Opsional; untuk identifikasi internal.',
+        description: localizedLabel('admin.fields.branchSlug.description'),
       },
     },
     {
       name: 'address',
       type: 'textarea',
-      label: 'Alamat',
+      label: localizedFieldLabel('address'),
     },
     {
       name: 'city',
       type: 'text',
-      label: 'Kota',
+      label: localizedLabel('admin.fields.branchCity.label'),
     },
     {
       name: 'phone',
       type: 'text',
-      label: 'Telepon',
+      label: localizedFieldLabel('phone'),
     },
     {
       name: 'showOnWebsite',
       type: 'checkbox',
       defaultValue: true,
-      label: 'Tampilkan di situs web publik',
+      label: localizedFieldLabel('showOnWebsite'),
       admin: {
-        description: 'Blok jaringan cabang publik hanya menampilkan cabang yang ditandai ini.',
+        description: localizedLabel('admin.fields.showOnWebsite.description'),
       },
     },
     {
       name: 'isMainBranch',
       type: 'checkbox',
       defaultValue: false,
-      label: 'Cabang Utama (Kantor Pusat)',
+      label: localizedLabel('webbuilder.branch.mainBranch'),
       admin: {
         position: 'sidebar',
       },

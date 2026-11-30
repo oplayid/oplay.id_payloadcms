@@ -1,18 +1,19 @@
 import type { LegalOrganizationType } from '@/access/legal/roles'
 
 /**
- * Klasifikasi tenant untuk platform PaaS white-label.
+ * Klasifikasi tenant untuk aplikasi SaaS white-label.
  *
  * `workspaceCategory` tetap menjadi satu-satunya data yang disimpan. Nilainya
  * sengaja kompatibel dengan data lama (`law-firm`, `obh-nonprofit`,
- * `umkm-catalog`, `company-profile`) dan ditambah `platform` untuk tenant
- * pertama milik perusahaan sendiri (dogfooding).
+ * `umkm-catalog`, `company-profile`) dan tetap memakai `platform` untuk tenant
+ * pertama milik penyedia SaaS (dogfooding). Labelnya diperbarui ke SaaS tanpa
+ * mengubah nilai tersimpan di database.
  */
 export const TENANT_ENTITY_GROUPS = ['platform', 'legal-entity', 'business-entity'] as const
 export type TenantEntityGroup = (typeof TENANT_ENTITY_GROUPS)[number]
 
 export const TENANT_ENTITY_GROUP_LABELS: Record<TenantEntityGroup, string> = {
-  platform: 'Platform / internal',
+  platform: 'Penyedia SaaS / internal',
   'legal-entity': 'Badan hukum',
   'business-entity': 'Badan usaha',
 }
@@ -34,7 +35,7 @@ type TenantCategoryMeta = {
 export const TENANT_CATEGORIES = [
   {
     value: 'platform',
-    label: 'Platform / internal (dogfooding)',
+    label: 'Penyedia SaaS / internal (dogfooding)',
     entityGroup: 'platform',
   },
   {

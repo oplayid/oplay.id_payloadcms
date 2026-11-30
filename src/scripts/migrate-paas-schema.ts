@@ -1,10 +1,11 @@
 /**
- * Backfill lapisan PaaS tanpa billing:
+ * Backfill lapisan SaaS tanpa billing:
  *
  * - Mengisi `tenants.entitlements` dengan default yang membuka fitur lama.
  * - Membangun `tenant-memberships` dan `service-grants` dari
  *   `users.tenants[]` yang sudah ada.
  * - Mirror `users.tenants[]` tetap dipertahankan untuk multiTenantPlugin.
+ * - Menyusun `tenants.parent`/`ancestorIDs` dengan root platform sebagai akar.
  *
  * Aman dijalankan berulang. Jalankan setelah `pnpm migrate:user-roles`.
  */
@@ -15,9 +16,66 @@ import { getPayload } from 'payload'
 import config from '../payload.config'
 import { DEFAULT_ENTITLEMENTS } from '../lib/platform/entitlements'
 import { migrateLegacyTenantsToMemberships } from '../lib/platform/membershipMirror'
+import { backfillTenantHierarchy } from '../lib/platform/tenantHierarchy'
+
+/** Perbaikan idempoten untuk tenant yang dibuat saat hook lama masih menolak cabang. */
+async function ensureDefaultBranches(payload: any): Promise<number> {
+  const internalReq = {
+    payload,
+    user: null,
+    payloadAPI: 'local',
+    context: { skipAuditLog: true },
+    headers: new Headers(),
+  } as never
+
+  const tenants = await payload.find({
+    collection: 'tenants',
+    limit: 0,
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  let created = 0
+
+  for (const tenant of tenants.docs as Array<Record<string, unknown> & { id: string }>) {
+    const existing = await payload.find({
+      collection: 'branches',
+      where: { and: [{ tenant: { equals: tenant.id } }, { isMainBranch: { equals: true } }] },
+      limit: 1,
+      depth: 0,
+      overrideAccess: true,
+      req: internalReq,
+    })
+    if (existing.docs.length > 0) continue
+
+    await payload.create({
+      collection: 'branches',
+      data: {
+        tenant: tenant.id,
+        name: 'Kantor Pusat',
+        slug: 'kantor-pusat',
+        isMainBranch: true,
+      } as never,
+      overrideAccess: true,
+      req: internalReq,
+    })
+    created += 1
+  }
+
+  return created
+}
 
 async function main() {
   const payload = await getPayload({ config })
+  const branchesCreated = await ensureDefaultBranches(payload)
+  if (branchesCreated > 0) {
+    console.log(`Cabang default diperbaiki: ${branchesCreated} tenant.`)
+  }
+
+  const hierarchyUpdated = await backfillTenantHierarchy(payload)
+  if (hierarchyUpdated > 0) {
+    console.log(`Hierarki tenant diperbaiki: ${hierarchyUpdated} tenant.`)
+  }
 
   const superadmin = await payload.find({
     collection: 'users',
@@ -86,7 +144,8 @@ async function main() {
   }
 
   console.log(
-    `PaaS schema migration selesai: ${tenantsUpdated} tenant diberi entitlement default, ` +
+    `SaaS schema migration selesai: ${tenantsUpdated} tenant diberi entitlement default, ` +
+      `${hierarchyUpdated} tenant disusun hierarkinya, ` +
       `${usersSynced} user disinkronkan ke membership/grant.`,
   )
 }

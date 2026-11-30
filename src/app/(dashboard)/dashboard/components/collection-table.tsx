@@ -20,6 +20,8 @@ import { useCallback, useEffect, useMemo, useState, useTransition, type Keyboard
 
 import { Button, buttonVariants } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { badgeTone } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -99,11 +101,13 @@ export function CollectionTable(props: TableProps) {
     basePath = '/dashboard',
     deleteAction = deleteLegalDocumentsAction,
     previewHref,
-    previewLabel = 'Live Preview Kanvas',
+    previewLabel,
   } = props
 
   const collectionHref = `${basePath}/collections/${slug}`
 
+  const locale = useAppLocale()
+  const resolvedPreviewLabel = previewLabel ?? translate(locale, 'dashboard.collection.livePreview')
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -192,7 +196,7 @@ export function CollectionTable(props: TableProps) {
       notify(result.error, 'error')
       return
     }
-    notify(result.message ?? 'Data dihapus.')
+    notify(result.message ?? translate(locale, 'common.deleted'))
     setPendingDelete(null)
     setSelected(new Set())
     router.refresh()
@@ -221,7 +225,7 @@ export function CollectionTable(props: TableProps) {
           }
         : null,
     )
-    notify('Perubahan tersimpan.')
+    notify(translate(locale, 'common.updated'))
     router.refresh()
   }
 
@@ -250,13 +254,13 @@ export function CollectionTable(props: TableProps) {
               target="_blank"
             >
               <ExternalLink aria-hidden="true" className="h-4 w-4" />
-              {previewLabel}
+              {resolvedPreviewLabel}
             </Link>
           )}
           {canCreate && (
             <Link className={cn(buttonVariants({ size: 'sm' }))} href={`${collectionHref}/new`}>
               <Plus aria-hidden="true" className="h-4 w-4" />
-              Tambah {singular}
+              {translate(locale, 'dashboard.collection.add', { name: singular })}
             </Link>
           )}
         </div>
@@ -268,15 +272,15 @@ export function CollectionTable(props: TableProps) {
             <div className="relative min-w-[220px] flex-1">
               <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
-                aria-label={`Cari ${label.toLowerCase()}`}
+                aria-label={translate(locale, 'dashboard.collection.searchAria', { name: label.toLowerCase() })}
                 className="app-focus-ring h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-9 text-sm text-zinc-950 outline-none placeholder:text-zinc-400 dark:border-zinc-800 dark:bg-[#0c0c0e] dark:text-zinc-50 dark:placeholder:text-zinc-600"
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cari berdasarkan kata kunci…"
+                placeholder={translate(locale, 'common.searchPlaceholder')}
                 value={query}
               />
               {query && (
                 <button
-                  aria-label="Hapus pencarian"
+                  aria-label={translate(locale, 'dashboard.collection.clearSearch')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted"
                   onClick={() => setQuery('')}
                   type="button"
@@ -288,12 +292,14 @@ export function CollectionTable(props: TableProps) {
 
             {filter && (
               <select
-                aria-label={`Filter ${filter.label.toLowerCase()}`}
+                aria-label={translate(locale, 'dashboard.collection.filterAria', { name: filter.label.toLowerCase() })}
                 className="app-focus-ring h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#0c0c0e] dark:text-zinc-200"
                 onChange={(event) => updateParams({ [filter.name]: event.target.value, page: null })}
                 value={activeFilter}
               >
-                <option value="">Semua {filter.label.toLowerCase()}</option>
+                <option value="">
+                  {translate(locale, 'common.all')} {filter.label.toLowerCase()}
+                </option>
                 {filter.options.map((option) => (
                   <option key={option} value={option}>
                     {filterLabels?.[option] ?? option}
@@ -303,14 +309,14 @@ export function CollectionTable(props: TableProps) {
             )}
 
             <select
-              aria-label="Jumlah data per halaman"
+              aria-label={translate(locale, 'dashboard.collection.perPage')}
               className="app-focus-ring h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-700 outline-none dark:border-zinc-800 dark:bg-[#0c0c0e] dark:text-zinc-200"
               onChange={(event) => updateParams({ limit: event.target.value, page: null })}
               value={limit}
             >
               {[10, 20, 50].map((value) => (
                 <option key={value} value={value}>
-                  {value} / halaman
+                  {translate(locale, 'dashboard.collection.perPageOption', { count: value })}
                 </option>
               ))}
             </select>
@@ -318,7 +324,7 @@ export function CollectionTable(props: TableProps) {
             {pending && (
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                Memuat…
+                {translate(locale, 'common.loading')}
               </span>
             )}
           </div>
@@ -335,7 +341,7 @@ export function CollectionTable(props: TableProps) {
                 onClick={() => updateParams({ [filter.name]: '', page: null })}
                 type="button"
               >
-                Semua
+                {translate(locale, 'common.all')}
               </button>
               {filter.options.slice(0, 8).map((option) => (
                 <button
@@ -359,14 +365,14 @@ export function CollectionTable(props: TableProps) {
         {canDelete && selectedIds.length > 0 && (
           <div className="flex items-center gap-3 border-b border-zinc-200 bg-zinc-100 px-4 py-2.5 sm:px-5 dark:border-zinc-800 dark:bg-zinc-900">
             <span className="flex-1 text-sm font-medium text-zinc-800 dark:text-zinc-100">
-              {selectedIds.length} data dipilih
+              {translate(locale, 'dashboard.collection.rowsSelected', { count: selectedIds.length })}
             </span>
             <Button onClick={() => setPendingDelete(selectedIds)} size="sm" variant="destructive">
               <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-              Hapus terpilih
+              {translate(locale, 'dashboard.collection.bulkDelete')}
             </Button>
             <Button onClick={() => setSelected(new Set())} size="sm" variant="ghost">
-              Batalkan
+              {translate(locale, 'common.cancel')}
             </Button>
           </div>
         )}
@@ -376,15 +382,15 @@ export function CollectionTable(props: TableProps) {
             <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
               <Search aria-hidden="true" className="h-7 w-7 text-muted-foreground" />
               <div>
-                <p className="font-medium">Tidak ada data ditemukan</p>
+                <p className="font-medium">{translate(locale, 'dashboard.collection.noItems')}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Coba ubah kata kunci atau filter pencarian Anda.
+                  {translate(locale, 'dashboard.collection.emptyFilterHint')}
                 </p>
               </div>
               {canCreate && (
                 <Link className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))} href={`${collectionHref}/new`}>
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Tambah {singular} baru
+                  {translate(locale, 'dashboard.collection.add', { name: singular })}
                 </Link>
               )}
             </div>
@@ -396,7 +402,7 @@ export function CollectionTable(props: TableProps) {
                     {canDelete && (
                       <th className="w-10 px-4 py-3">
                         <input
-                          aria-label="Pilih semua baris"
+                          aria-label={translate(locale, 'dashboard.collection.selectAll')}
                           checked={allSelected}
                           className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
                           onChange={toggleAll}
@@ -424,7 +430,9 @@ export function CollectionTable(props: TableProps) {
                         )}
                       </th>
                     ))}
-                    <th className="w-28 px-3 py-3 text-right font-medium">Aksi</th>
+                    <th className="w-28 px-3 py-3 text-right font-medium">
+                      {translate(locale, 'dashboard.collection.actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -446,7 +454,7 @@ export function CollectionTable(props: TableProps) {
                       {canDelete && (
                         <td className="px-4 py-3">
                           <input
-                            aria-label={`Pilih ${row.label}`}
+                            aria-label={translate(locale, 'dashboard.collection.selectRow', { name: row.label })}
                             checked={selected.has(row.id)}
                             className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
                             onChange={() => toggleRow(row.id)}
@@ -485,7 +493,7 @@ export function CollectionTable(props: TableProps) {
                             <td className="whitespace-nowrap px-3 py-3" key={column.name}>
                               <span className={cn('inline-flex items-center gap-1.5 text-xs', yes ? 'text-zinc-900 dark:text-zinc-50' : 'text-zinc-500')}>
                                 <span className={cn('h-1.5 w-1.5 rounded-full', yes ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-700')} />
-                                {yes ? 'Ya' : 'Tidak'}
+                                {translate(locale, yes ? 'common.yes' : 'common.no')}
                               </span>
                             </td>
                           )
@@ -505,7 +513,7 @@ export function CollectionTable(props: TableProps) {
                       <td className="whitespace-nowrap px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <Link
-                            aria-label={`Lihat ${row.label}`}
+                            aria-label={translate(locale, 'dashboard.collection.viewRow', { name: row.label })}
                             className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                             href={row.href}
                           >
@@ -513,7 +521,7 @@ export function CollectionTable(props: TableProps) {
                           </Link>
                           {row.previewHref && (
                             <Link
-                              aria-label={`Live preview ${row.label}`}
+                              aria-label={translate(locale, 'dashboard.collection.previewRow', { name: row.label })}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                               href={row.previewHref}
                               rel="noopener noreferrer"
@@ -524,7 +532,7 @@ export function CollectionTable(props: TableProps) {
                           )}
                           {canEdit && (
                             <Link
-                              aria-label={`Ubah ${row.label}`}
+                              aria-label={translate(locale, 'dashboard.collection.editRow', { name: row.label })}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                               href={`${collectionHref}/${row.id}/edit`}
                             >
@@ -533,7 +541,7 @@ export function CollectionTable(props: TableProps) {
                           )}
                           {canDelete && (
                             <button
-                              aria-label={`Hapus ${row.label}`}
+                              aria-label={translate(locale, 'dashboard.collection.deleteRow', { name: row.label })}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               onClick={() => setPendingDelete([row.id])}
                               type="button"
@@ -553,8 +561,10 @@ export function CollectionTable(props: TableProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-5">
           <p className="text-xs text-muted-foreground">
-            Menampilkan <span className="font-medium text-foreground">{rows.length}</span> dari{' '}
-            <span className="font-medium text-foreground">{totalDocs}</span> data
+            {translate(locale, 'dashboard.collection.visibleRows', { count: rows.length })} /{' '}
+            <span className="font-medium text-foreground">
+              {translate(locale, 'dashboard.collection.totalRows', { count: totalDocs })}
+            </span>
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -565,7 +575,7 @@ export function CollectionTable(props: TableProps) {
               variant="outline"
             >
               <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
-              Sebelumnya
+              {translate(locale, 'dashboard.collection.previous')}
             </Button>
             <span className="px-2 text-xs text-muted-foreground">
               {page} / {totalPages}
@@ -577,7 +587,7 @@ export function CollectionTable(props: TableProps) {
               size="sm"
               variant="outline"
             >
-              Berikutnya
+              {translate(locale, 'dashboard.collection.next')}
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -586,9 +596,9 @@ export function CollectionTable(props: TableProps) {
 
       {drawerRow && (
         <div className="fixed inset-0 z-[65] flex justify-end bg-zinc-950/35 backdrop-blur-sm">
-          <button aria-label="Tutup pratinjau" className="absolute inset-0" onClick={() => setDrawerRow(null)} type="button" />
+          <button aria-label={translate(locale, 'dashboard.collection.closePreview')} className="absolute inset-0" onClick={() => setDrawerRow(null)} type="button" />
           <aside
-            aria-label={`Pratinjau ${drawerRow.label}`}
+            aria-label={translate(locale, 'dashboard.collection.preview', { name: drawerRow.label })}
             aria-modal="true"
             className="relative flex h-full w-full max-w-md flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#111113]"
             role="dialog"
@@ -596,11 +606,15 @@ export function CollectionTable(props: TableProps) {
           >
             <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Quick view</p>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+                  {translate(locale, 'common.preview')}
+                </p>
                 <h3 className="mt-1 truncate text-base font-semibold">{drawerRow.label}</h3>
-                <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">{singular} · {drawerRow.id}</p>
+                <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                  {translate(locale, 'dashboard.detail.idLine', { name: singular, id: drawerRow.id })}
+                </p>
               </div>
-              <Button aria-label="Tutup pratinjau" onClick={() => setDrawerRow(null)} size="icon" variant="ghost">
+              <Button aria-label={translate(locale, 'dashboard.collection.closePreview')} onClick={() => setDrawerRow(null)} size="icon" variant="ghost">
                 <X aria-hidden="true" className="h-4 w-4" />
               </Button>
             </div>
@@ -621,7 +635,8 @@ export function CollectionTable(props: TableProps) {
               {canQuickStatus && statusOptions && (
                 <div>
                   <label className="mb-2 block text-xs font-medium" htmlFor="drawer-status">
-                    Ubah status
+                    {translate(locale, 'common.edit')}{' '}
+                    {translate(locale, 'legal.fields.status').toLowerCase()}
                   </label>
                   <select
                     className="app-focus-ring h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800 dark:border-zinc-800 dark:bg-[#0c0c0e] dark:text-zinc-100"
@@ -650,27 +665,31 @@ export function CollectionTable(props: TableProps) {
 
               {canQuickApproval && drawerRow.raw.approvalStatus === 'submitted' && (
                 <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-                  <p className="text-xs font-medium">Persetujuan tertunda</p>
+                  <p className="text-xs font-medium">{translate(locale, 'dashboard.detail.approvalTitle')}</p>
                   <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Setujui atau tolak tanpa meninggalkan halaman tabel.
+                    {translate(locale, 'dashboard.detail.approvalNote')}
                   </p>
                   <div className="mt-3 flex gap-2">
                     <Button
                       className="flex-1"
                       disabled={drawerBusy}
-                      onClick={() => applyQuickUpdate('approvalStatus', 'approved', 'Disetujui')}
+                      onClick={() =>
+                        applyQuickUpdate('approvalStatus', 'approved', translate(locale, 'common.approved'))
+                      }
                       size="sm"
                     >
-                      Setujui
+                      {translate(locale, 'common.approved')}
                     </Button>
                     <Button
                       className="flex-1"
                       disabled={drawerBusy}
-                      onClick={() => applyQuickUpdate('approvalStatus', 'rejected', 'Ditolak')}
+                      onClick={() =>
+                        applyQuickUpdate('approvalStatus', 'rejected', translate(locale, 'common.rejected'))
+                      }
                       size="sm"
                       variant="outline"
                     >
-                      Tolak
+                      {translate(locale, 'common.rejected')}
                     </Button>
                   </div>
                 </div>
@@ -680,7 +699,7 @@ export function CollectionTable(props: TableProps) {
             <div className="flex items-center gap-2 border-t border-zinc-200 px-5 py-4 dark:border-zinc-800">
               <Link className={cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'flex-1')} href={drawerRow.href}>
                 <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                Detail lengkap
+                {translate(locale, 'common.detailLong')}
               </Link>
               {canEdit && (
                 <Link
@@ -688,7 +707,7 @@ export function CollectionTable(props: TableProps) {
                   href={`${collectionHref}/${drawerRow.id}/edit`}
                 >
                   <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                  Ubah
+                  {translate(locale, 'common.edit')}
                 </Link>
               )}
             </div>
@@ -698,19 +717,21 @@ export function CollectionTable(props: TableProps) {
 
       {pendingDelete && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-950/40 px-4 backdrop-blur-sm">
-          <button aria-label="Batal" className="absolute inset-0" onClick={() => setPendingDelete(null)} type="button" />
+          <button aria-label={translate(locale, 'common.cancel')} className="absolute inset-0" onClick={() => setPendingDelete(null)} type="button" />
           <div className="relative w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-[#111113]">
-            <h3 className="text-lg font-semibold">Hapus {pendingDelete.length} data?</h3>
+            <h3 className="text-lg font-semibold">
+              {translate(locale, 'dashboard.collection.confirmDelete')} ({pendingDelete.length})
+            </h3>
             <p className="mt-2 text-sm text-muted-foreground">
-              Tindakan ini tidak dapat dibatalkan. Pastikan data tersebut tidak sedang dipakai perkara lain.
+              {translate(locale, 'dashboard.detail.deleteNote')}
             </p>
             <div className="mt-6 flex justify-end gap-2">
               <Button onClick={() => setPendingDelete(null)} variant="outline">
-                Batal
+                {translate(locale, 'common.cancel')}
               </Button>
               <Button disabled={deleting} onClick={confirmDelete} variant="destructive">
                 {deleting && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
-                Ya, hapus
+                {translate(locale, 'common.delete')}
               </Button>
             </div>
           </div>

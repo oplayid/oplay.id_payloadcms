@@ -37,6 +37,7 @@ import {
   WEB_DASH_SLUGS,
   type WebDashSlug,
 } from '@/lib/dashboard/web-collection-meta'
+import { localizeCollectionMeta } from '@/lib/dashboard/localizedMeta'
 import { getUserAccessOptions } from '@/lib/dashboard/user-access-options'
 import type { Tenant } from '@/payload-types'
 
@@ -170,7 +171,7 @@ function buildMeta(): Record<UnifiedSlug, UnifiedCollectionMeta> {
     result[slug] = {
       ...meta,
       slug,
-      group: 'Web Builder',
+      group: 'dashboard.nav.groups.webBuilder',
       icon: WEB_ICONS[slug] ?? 'globe',
       module: 'web-builder',
       columns: meta.columns as LegalColumnMeta[],
@@ -182,7 +183,7 @@ function buildMeta(): Record<UnifiedSlug, UnifiedCollectionMeta> {
     result[slug] = {
       ...meta,
       slug,
-      group: 'E-Commerce Katalog',
+      group: 'dashboard.nav.groups.ecommerce',
       icon: ECOM_ICONS[slug] ?? 'package',
       module: 'ecommerce-catalog',
       columns: meta.columns as LegalColumnMeta[],
@@ -193,6 +194,14 @@ function buildMeta(): Record<UnifiedSlug, UnifiedCollectionMeta> {
 }
 
 export const COLLECTION_META: Record<UnifiedSlug, UnifiedCollectionMeta> = buildMeta()
+
+/** Metadata siap pakai UI: label/sudah diterjemahkan sesuai locale aktif. */
+export function getLocalizedCollectionMeta(
+  slug: UnifiedSlug,
+  locale: unknown,
+): UnifiedCollectionMeta {
+  return localizeCollectionMeta(COLLECTION_META[slug], locale)
+}
 
 export function resolveSlug(value: string | undefined): UnifiedSlug | null {
   if (!value) return null
@@ -275,6 +284,7 @@ type FormFieldOptions = {
   user?: unknown
   tenantID?: string | null
   branchID?: string | null
+  locale?: string | null
 }
 
 export async function getFormFields(
@@ -287,9 +297,13 @@ export async function getFormFields(
     return webGetFormFields(slug, payload, {
       collection: getCollection(payload, slug),
       user: options.user,
+      locale: options.locale,
     })
   }
-  return ecomGetFormFields(slug, payload, { collection: getCollection(payload, slug) })
+  return ecomGetFormFields(slug, payload, {
+    collection: getCollection(payload, slug),
+    locale: options.locale,
+  })
 }
 
 export type UnifiedDocumentFormData = {
@@ -313,7 +327,9 @@ export async function getDocumentFormData(
       : await ecomGetDocumentFormData(slug, id, payload, user, context)
 
   const tenantAccessOptions =
-    slug === 'users' ? await getUserAccessOptions(payload, user, context) : undefined
+    slug === 'users'
+      ? await getUserAccessOptions(payload, user, context, context.locale)
+      : undefined
 
   return { ...base, tenantAccessOptions }
 }

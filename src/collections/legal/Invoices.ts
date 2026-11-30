@@ -16,7 +16,10 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedLabel } from '@/i18n/messages'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPerubahanLegal } from '@/hooks/legal/auditLegal'
+import { clientPortalRelatedWhere } from '@/lib/legal/portalAccessTokens'
 import {
   legalClientFilterOptions,
   legalMatterFilterOptions,
@@ -139,7 +142,7 @@ const canReadInvoices: Access = ({ req }) => {
   const nonDraft: Where = { status: { not_equals: 'draft' } }
   if (profileId) {
     const ownClient: Where = { client: { equals: profileId } }
-    return { and: [nonDraft, ownClient] }
+    return clientPortalRelatedWhere(req.user, { and: [nonDraft, ownClient] })
   }
   if (isInternalRole(req)) {
     return nonDraft
@@ -292,13 +295,16 @@ export const Invoices: CollectionConfig = {
       name: 'amountPaid',
       type: 'number',
       defaultValue: 0,
-      admin: { description: 'Jumlah pembayaran yang diterima; menentukan saldo.' },
+      admin: { description: localizedLabel('admin.fields.amountPaid.description') },
       access: { create: onlyFinanceOrPartner, update: onlyFinanceOrPartner },
     },
     {
       name: 'status',
       type: 'select',
-      options: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void'],
+      options: ['draft', 'sent', 'partially_paid', 'paid', 'overdue', 'void'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'draft',
       index: true,
       access: { create: statusFieldAccess, update: statusFieldAccess },

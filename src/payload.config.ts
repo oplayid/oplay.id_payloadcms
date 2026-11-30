@@ -19,6 +19,7 @@ import { mcpPlugin } from '@payloadcms/plugin-mcp'
 import { Config } from './payload-types'
 import {
   ASSIGNABLE_TENANT_ROLES,
+  GRANTABLE_SERVICE_MODULES,
   SERVICE_BRANCH_FIELDS,
   SERVICE_ROLE_FIELDS,
   SERVICE_ROLE_VALUES,
@@ -29,10 +30,12 @@ import {
   type ServiceModule,
 } from './access/legal/roles'
 import { terapkanBatasLayanan } from './access/serviceScope'
-import { fieldLabel } from './lib/legal/dashboard'
+import { localizedLabel } from './i18n/messages'
+import { localizedFieldLabel } from './lib/legal/dashboard'
 import { mcpConfig } from './plugins/mcp'
 import { publicCatalogReadWhere, publicWebReadWhere } from './lib/platform/publicRead'
 import { impersonationAllowsControlPlane } from './lib/platform/impersonationTokens'
+import { jobControlAccess } from './lib/platform/jobAccess'
 import { createEmailAdapter } from './lib/email'
 import { bootstrapFirstSuperadmin } from './lib/platform/bootstrapSuperadmin'
 import { PlatformBootstrap } from './globals/PlatformBootstrap'
@@ -169,6 +172,13 @@ export default buildConfig({
   email: createEmailAdapter(),
   jobs: {
     tasks: [rebuildAccessProjectionTask],
+    // Endpoint bawaan Payload memberi akses ke semua user login secara default.
+    // Tutup sampai superadmin penuh atau cron yang membawa CRON_SECRET.
+    access: {
+      run: jobControlAccess,
+      queue: jobControlAccess,
+      cancel: jobControlAccess,
+    },
   },
   sharp,
   onInit: async (payload) => {
@@ -226,16 +236,11 @@ export default buildConfig({
           {
             name: 'tenantRole',
             type: 'select',
-            label: 'Peran ruang kerja',
+            label: localizedLabel('dashboard.access.tenantRole'),
             defaultValue: 'member',
             saveToJWT: true,
             options: ASSIGNABLE_TENANT_ROLES.map((value) => ({
-              label:
-                value === 'owner'
-                  ? 'Pengelola utama ruang kerja'
-                  : value === 'branch_manager'
-                    ? 'Pengelola cabang'
-                    : 'Anggota',
+              label: localizedFieldLabel(value),
               value,
             })),
             access: {
@@ -247,30 +252,26 @@ export default buildConfig({
             name: 'branch',
             type: 'relationship',
             relationTo: 'branches' as const,
-            label: 'Cabang / Subdomain',
+            label: localizedLabel('admin.fields.branchAccess.label'),
             saveToJWT: true,
             admin: {
-              description:
-                'Wajib tepat satu untuk pengelola cabang. Kosong untuk pengelola utama.',
+              description: localizedLabel('admin.fields.branchAccess.description'),
             },
             access: {
               create: () => false,
               update: () => false,
             },
           },
-          ...(['web-builder', 'legal-cases', 'ecommerce-catalog'] as const).map((module) => [
+          // Web Builder dan E-Commerce tidak punya peran staf; wewenangnya
+          // turunan dari `tenantRole`. Hanya Legal yang punya grant tersimpan.
+          ...GRANTABLE_SERVICE_MODULES.map((module) => [
             {
               name: SERVICE_ROLE_FIELDS[module],
               type: 'select' as const,
-              label:
-                module === 'web-builder'
-                  ? 'Peran Web Builder'
-                  : module === 'legal-cases'
-                    ? 'Peran Legal Management'
-                    : 'Peran E-Commerce Katalog',
+              label: localizedLabel('admin.fields.legalRole.label'),
               saveToJWT: true,
               options: SERVICE_ROLE_VALUES[module].map((value) => ({
-                label: fieldLabel(value),
+                label: localizedFieldLabel(value),
                 value,
               })),
               access: {
@@ -281,16 +282,19 @@ export default buildConfig({
             {
               name: SERVICE_SCOPE_FIELDS[module],
               type: 'select' as const,
-              label: 'Cakupan akses layanan',
+              label: localizedLabel('admin.fields.serviceScope.label'),
               saveToJWT: true,
               defaultValue: 'tenant',
               options: SERVICE_SCOPES.map((value) => ({
-                label: value === 'tenant' ? 'Seluruh cabang ruang kerja' : 'Cabang tertentu',
+                label: localizedLabel(
+                  value === 'tenant'
+                    ? 'admin.fields.serviceScope.tenant'
+                    : 'admin.fields.serviceScope.branch',
+                ),
                 value,
               })),
               admin: {
-                description:
-                  'Diberikan pengelola utama = seluruh cabang. Diberikan pengelola cabang = cabang saja.',
+                description: localizedLabel('admin.fields.serviceScope.description'),
               },
               access: {
                 create: () => false,
@@ -301,10 +305,10 @@ export default buildConfig({
               name: SERVICE_BRANCH_FIELDS[module],
               type: 'relationship' as const,
               relationTo: 'branches' as const,
-              label: 'Cabang Akses Layanan',
+              label: localizedLabel('admin.fields.serviceBranch.label'),
               saveToJWT: true,
               admin: {
-                description: 'Wajib diisi bila cakupan layanan = cabang tertentu.',
+                description: localizedLabel('admin.fields.serviceBranch.description'),
               },
               access: {
                 create: () => false,

@@ -4,10 +4,13 @@ import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
 import { logoutAction } from '@/app/(auth)/login/actions'
+import { AppLocaleSwitcher } from '@/components/ui/AppLocaleSwitcher'
 import { Button } from '@/components/ui/Button'
 import TenantLogo from '@/components/ui/TenantLogo'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
+import { translate } from '@/i18n/messages'
 import { requireClientUser } from '@/lib/legal/auth'
+import { getServerAppLocale } from '@/lib/serverLocale'
 import {
   brandingMetadata,
   getRequestBranding,
@@ -19,7 +22,7 @@ function clientDisplayName(user: {
   clientProfile?: unknown
   email?: string
   name?: string
-}): string {
+}, locale: string): string {
   if (user.name) return user.name
 
   const profile = user.clientProfile
@@ -29,21 +32,25 @@ function clientDisplayName(user: {
     if (typeof candidate === 'string' && candidate.trim()) return candidate
   }
 
-  return user.email ?? 'Klien'
+  return user.email ?? translate(locale, 'portal.layout.clientFallback')
 }
 
 export async function generateMetadata(): Promise<Metadata> {
   const { branding } = await getRequestBranding()
+  const locale = await getServerAppLocale()
   return brandingMetadata({
     branding,
-    title: 'Portal Klien',
-    description: `Portal klien ${branding.brandName}.`,
+    title: translate(locale, 'portal.meta.portalTitle'),
+    description: translate(locale, 'portal.meta.portalDescription', {
+      brandName: branding.brandName,
+    }),
   })
 }
 
 export default async function PortalLayout({ children }: { children: ReactNode }) {
   const user = await requireClientUser()
   const { branding } = await getRequestBranding()
+  const locale = await getServerAppLocale()
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
@@ -61,17 +68,25 @@ export default async function PortalLayout({ children }: { children: ReactNode }
               {branding.brandName}
             </Link>
             <p className="hidden text-[10px] font-medium uppercase tracking-widest text-zinc-400 sm:block">
-              Portal Klien · Halo, {clientDisplayName(user)}
+              {translate(locale, 'portal.layout.greeting', {
+                name: clientDisplayName(user, locale),
+              })}
             </p>
           </div>
 
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <PortalNav />
+            <AppLocaleSwitcher labelKey="portal.layout.localeLabel" />
             <ThemeToggle />
             <form action={logoutAction}>
-              <Button aria-label="Keluar" size="sm" type="submit" variant="outline">
+              <Button
+                aria-label={translate(locale, 'portal.layout.logoutAria')}
+                size="sm"
+                type="submit"
+                variant="outline"
+              >
                 <LogOut aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span className="hidden md:inline">Keluar</span>
+                <span className="hidden md:inline">{translate(locale, 'portal.layout.logout')}</span>
               </Button>
             </form>
           </div>
@@ -83,7 +98,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
 
       {!branding.hidePlatformCredit && (
         <footer className="mx-auto max-w-6xl px-4 pb-8 text-[10px] text-zinc-400 sm:px-6">
-          Ditenagai oleh {branding.platformName}
+          {translate(locale, 'portal.layout.poweredBy', { platformName: branding.platformName })}
         </footer>
       )}
     </div>

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 
 import { safeRedirectPath } from '@/lib/authFlow'
 import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
+import { getOIDCClientID } from '@/lib/ssoConfig'
 import { getServerURL } from '@/lib/webbuilder/urls'
 import {
   createSSOStartState,
@@ -32,7 +33,7 @@ function getIssuer(): string {
 export async function GET(req: Request) {
   const url = new URL(req.url)
   const redirectTo = safeRedirectPath(url.searchParams.get('redirect'))
-  const clientId = process.env.NEXT_PUBLIC_OIDC_CLIENT_ID || process.env.OIDC_CLIENT_ID || ''
+  const clientId = getOIDCClientID()
   const clientSecret = process.env.OIDC_CLIENT_SECRET || ''
   const baseUrl = getServerURL()
   const { origin: requestOrigin, host: requestHost } = getRequestOrigin(req.headers.get('host'))

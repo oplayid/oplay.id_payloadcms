@@ -1,5 +1,3 @@
-import { getPayload, Payload } from 'payload'
-import config from '@/payload.config'
 import { Users } from '@/collections/shared/Users'
 import { getLoginDestination, safeRedirectPath } from '@/lib/authFlow'
 import {
@@ -10,20 +8,18 @@ import {
   type DashboardTenantContext,
 } from '@/lib/dashboardCrud'
 
-import { describe, it, beforeAll, expect } from 'vitest'
-
-let payload: Payload
+import { describe, it, expect } from 'vitest'
 
 describe('API', () => {
-  beforeAll(async () => {
-    const payloadConfig = await config
-    payload = await getPayload({ config: payloadConfig })
-  })
-
-  it('fetches users', async () => {
-    const users = await payload.find({
-      collection: 'users',
-    })
+  // Test integrasi database dijalankan eksplisit supaya suite unit tetap stabil
+  // bila MongoDB tidak tersedia (misalnya pada lingkungan tanpa layanan DB).
+  it.skipIf(process.env.RUN_DB_TESTS !== 'true')('fetches users', async () => {
+    const [{ getPayload }, { default: config }] = await Promise.all([
+      import('payload'),
+      import('@/payload.config'),
+    ])
+    const payload = await getPayload({ config })
+    const users = await payload.find({ collection: 'users' })
     expect(users).toBeDefined()
   })
 })
@@ -98,12 +94,26 @@ describe('dashboard CRUD hardening', () => {
 
   it('scopes tenant collections to the active tenant', () => {
     expect(
-      scopeWhere('pages', { title: { equals: 'x' } }, context(), { role: 'member' }),
+      scopeWhere('pages', { title: { equals: 'x' } }, context(), {
+        role: 'member',
+        tenants: [
+          {
+            tenant: 'tenant-a',
+            tenantRole: 'owner',
+          },
+        ],
+      }),
     ).toEqual({
       and: [
         { title: { equals: 'x' } },
         { tenant: { equals: 'tenant-a' } },
       ],
+    })
+  })
+
+  it('blocks legacy member without an explicit membership', () => {
+    expect(scopeWhere('pages', { title: { equals: 'x' } }, context(), { role: 'member' })).toEqual({
+      id: { equals: '__oplay_dashboard_blocked__' },
     })
   })
 

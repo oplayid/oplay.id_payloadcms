@@ -21,13 +21,13 @@ function requestWith(user: unknown, tenant = 'tenant-1', branch: string | null =
 const memberWithoutGrant = {
   id: 'user-1',
   role: 'member',
-  tenants: [{ tenant: 'tenant-1', tenantRole: 'member', webServiceRole: 'none' }],
+  tenants: [{ tenant: 'tenant-1', tenantRole: 'member' }],
 }
 
-const webEditor = {
+const webManager = {
   id: 'user-2',
   role: 'member',
-  tenants: [{ tenant: 'tenant-1', tenantRole: 'member', webServiceRole: 'editor' }],
+  tenants: [{ tenant: 'tenant-1', tenantRole: 'owner' }],
 }
 
 const client = {
@@ -37,9 +37,9 @@ const client = {
 }
 
 describe('batas akses layanan bersama', () => {
-  it('editor Web Builder tetap melihat draft dalam tenant aktif', async () => {
+  it('pengelola tenant tetap melihat draft Web Builder dalam tenant aktif', async () => {
     const hasil = await terapkanBatasLayanan({
-      req: requestWith(webEditor),
+      req: requestWith(webManager),
       module: 'web-builder',
       accessKey: 'read',
       accessResult: true,
@@ -105,17 +105,14 @@ describe('batas akses layanan bersama', () => {
     expect(JSON.stringify(hasil)).toContain('showOnWebsite')
   })
 
-  it('grant bercabang menolak cabang aktif di luar wewenang', async () => {
+  it('pengelola cabang menolak cabang aktif di luar wewenangnya', async () => {
     const branchScoped = {
       id: 'user-4',
       role: 'member',
       tenants: [
         {
           tenant: 'tenant-1',
-          tenantRole: 'member',
-          webServiceRole: 'editor',
-          webServiceScope: 'branch',
-          webServiceBranch: 'branch-a',
+          tenantRole: 'branch_manager',
           branch: 'branch-a',
         },
       ],
@@ -135,7 +132,7 @@ describe('batas akses layanan bersama', () => {
 
   it('penulisan tidak boleh memindahkan dokumen ke tenant lain', async () => {
     const hasil = await terapkanBatasLayanan({
-      req: requestWith(webEditor),
+      req: requestWith(webManager),
       module: 'web-builder',
       accessKey: 'update',
       accessResult: true,

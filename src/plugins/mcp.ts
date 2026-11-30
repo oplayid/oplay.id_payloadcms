@@ -51,11 +51,12 @@ const redactAuthSecrets = (response: MCPResponse): MCPResponse => ({
       .replace(/("resetPasswordToken"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("verificationToken"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("token"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
+      .replace(/("tokenHash"\s*:\s*)"[^"]*"/g, '$1"[redacted]"')
       .replace(/("apiKey"\s*:\s*)"[^"]*"/g, '$1"[redacted]"'),
   })),
 })
 
-/** Semua koleksi dapat dibaca dan ditulis, tetapi tidak ada tool delete. */
+/** Sebagian koleksi hanya bisa dibaca; tidak ada tool delete untuk koleksi mana pun. */
 const manageable = (description: string) => ({
   description,
   enabled: { find: true, create: true, update: true },
@@ -80,7 +81,8 @@ This platform has three cores sharing one Payload config and MongoDB:
 1. Web Builder — Pages, Posts, Events, Guests, Members, Themes, Templates,
    Branches, Redirects, Media. Public rendering lives in \`src/app/(frontend)\`.
 2. Legal Case Management — Matters, Contacts, Activities, Dockets, Legal
-   Documents, Tasks, Invoices, Expenses, Retainer Transactions. Operations live
+   Documents, Tasks, Invoices, Expenses, Retainer Transactions, and find-only
+   Legal Portal Grants (token hashes redacted). Operations live
    in \`/dashboard\`; the client portal lives in \`/portal\`.
 3. E-Commerce Catalog — Product Categories, Products, Catalog Inquiries.
 
@@ -88,16 +90,17 @@ Tenants opt into services through \`enabledModules\` (\`web-builder\`,
 \`legal-cases\`, \`ecommerce-catalog\`). Platform identity is \`Users.role\`
 (\`superadmin|member|client\`). Per-tenant authorization lives in each
 \`users.tenants[]\` row: \`tenantRole\` (\`owner|branch_manager|member\`, with
-\`manager\` retained as a legacy alias), an optional \`branch\`, and the three
-service grants. Web Builder only uses \`editor\`, E-Commerce only uses
-\`marketing\`, and Legal roles follow the tenant's \`legalOrganizationType\`
-(\`lawfirm\` or \`legal-aid\`/LBH-OBH). Every grant also has a \`*ServiceScope\`
-(\`tenant|branch\`) plus \`*ServiceBranch\` for branch grants.
+\`manager\` retained as a legacy alias) and an optional \`branch\`. Web Builder
+and E-Commerce have no staff roles: their access is derived directly from
+\`tenantRole\` (\`owner\` for the whole tenant, \`branch_manager\` for that branch).
+Only Legal uses \`service-grants\`, with roles following the tenant's
+\`legalOrganizationType\` (\`lawfirm\` or \`legal-aid\`/LBH-OBH) and a
+\`legalServiceScope\` (\`tenant|branch\`) plus \`legalServiceBranch\`.
 Superadmin is root-platform-only: only superadmin may create tenant owners,
-enable modules, and set \`legalOrganizationType\`. Manager-service equivalents
-(\`managing_partner\`, \`direktur\`, \`editor\`, \`marketing\`) are implicit on
-owner/branch-manager rows and must not be assigned as staff roles. Each tenant
-may have only one active role per service; writes are validated against the
+enable modules, and set \`legalOrganizationType\`. Legal manager equivalents
+(\`managing_partner\`, \`direktur\`) are implicit on owner/branch-manager rows and
+must not be assigned as staff roles. Each tenant may have only one active Legal
+role; writes are validated against the
 caller's authority, active modules, Legal organization category, and branch
 boundaries.
 
@@ -170,6 +173,12 @@ export const mcpConfig = {
     tasks: manageable('Legal matter tasks and assignments.'),
     expenses: manageable('SPJ/reimbursement expenses and approval state.'),
     'retainer-transactions': manageable('Retainer balance transactions.'),
+    'legal-portal-grants': {
+      ...readable(
+        'One-time client portal grants per legal matter. Token hashes are redacted; issue and revoke through the dashboard or portal endpoints.',
+      ),
+      overrideResponse: redactAuthSecrets,
+    },
 
     // E-Commerce catalog
     'product-categories': manageable('UMKM product categories in the e-commerce catalog.'),

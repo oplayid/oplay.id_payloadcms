@@ -3,6 +3,8 @@
 import { Moon, Sun } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { cn } from '@/lib/legal/utils'
 
 const STORAGE_KEY = 'oplay-theme'
@@ -21,6 +23,7 @@ function readDark(): boolean {
 }
 
 export function ThemeToggle({ className }: { className?: string }) {
+  const locale = useAppLocale()
   const [override, setOverride] = useState<boolean | null>(null)
   const storedDark = useSyncExternalStore(subscribeTheme, readDark, () => false)
   const dark = override ?? storedDark
@@ -38,13 +41,13 @@ export function ThemeToggle({ className }: { className?: string }) {
 
   return (
     <button
-      aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
+      aria-label={translate(locale, dark ? 'common.theme.useLight' : 'common.theme.useDark')}
       className={cn(
         'app-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50',
         className,
       )}
       onClick={toggle}
-      title={dark ? 'Mode terang' : 'Mode gelap'}
+      title={translate(locale, dark ? 'common.theme.light' : 'common.theme.dark')}
       type="button"
     >
       {dark ? (

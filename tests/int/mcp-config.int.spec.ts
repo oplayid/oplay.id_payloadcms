@@ -31,6 +31,7 @@ const EXPECTED_COLLECTIONS = [
   'tasks',
   'expenses',
   'retainer-transactions',
+  'legal-portal-grants',
   'product-categories',
   'products',
   'catalog-inquiries',
@@ -53,7 +54,11 @@ describe('MCP configuration', () => {
   })
 
   it('keeps audit and impersonation records append-only', () => {
-    for (const slug of ['audit-logs', 'impersonation-sessions'] as const) {
+    for (const slug of [
+      'audit-logs',
+      'impersonation-sessions',
+      'legal-portal-grants',
+    ] as const) {
       expect(config.collections?.[slug]?.enabled, slug).toEqual({ find: true })
     }
   })

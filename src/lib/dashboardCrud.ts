@@ -18,6 +18,7 @@ import {
   normalizeDashboardLocale,
   type DashboardLocale,
 } from '@/lib/dashboardLocale'
+import { translate } from '@/i18n/messages'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { syncUserAccessRows } from '@/lib/platform/membershipMirror'
 import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
@@ -168,11 +169,25 @@ export function getCollection(payload: any, slug: string): any {
   return payload?.collections?.[slug]?.config ?? null
 }
 
-function humanize(value: string): string {
-  return fieldLabel(value) || value
+function labelText(value: unknown, locale?: string | null): string {
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const chosen =
+      record[locale === 'en' ? 'en' : 'id'] ?? record.id ?? record.en ?? record['en-US']
+    return typeof chosen === 'string' ? chosen : ''
+  }
+  return typeof value === 'string' ? value : ''
 }
 
-function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
+function humanize(value: string, locale?: string | null): string {
+  return fieldLabel(value, locale) || value
+}
+
+function flattenFields(
+  fields: any[],
+  prefix = '',
+  locale?: string | null,
+): DashboardFieldView[] {
   const result: DashboardFieldView[] = []
 
   for (const field of fields ?? []) {
@@ -180,7 +195,11 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
 
     // row / collapsible / tabs tidak punya nama data, hanya wadah field.
     if (!field.name && Array.isArray(field.fields)) {
-      result.push(...flattenFields(field.fields, prefix))
+      result.push(...flattenFields(field.fields, prefix, locale))
+      continue
+    }
+    if (field.type === 'row' && Array.isArray(field.fields)) {
+      result.push(...flattenFields(field.fields, prefix, locale))
       continue
     }
 
@@ -188,7 +207,7 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
     if (!name || SYSTEM_FIELDS.has(name)) continue
 
     if (['group', 'tabs'].includes(field.type) && Array.isArray(field.fields)) {
-      result.push(...flattenFields(field.fields, `${name}.`))
+      result.push(...flattenFields(field.fields, `${name}.`, locale))
       continue
     }
 
@@ -203,13 +222,13 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
               : 'json'
       result.push({
         name,
-        label: humanize(field.label || name.split('.').pop() || name),
+        label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
         type,
         required: Boolean(field.required),
         readOnly: Boolean(field.admin?.readOnly),
         relationTo: field.relationTo ? String(field.relationTo) : undefined,
         hasMany: Boolean(field.hasMany),
-        description: field.admin?.description,
+        description: labelText(field.admin?.description, locale) || undefined,
         system: false,
       })
       continue
@@ -229,7 +248,7 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
 
     result.push({
       name,
-      label: humanize(field.label || name.split('.').pop() || name),
+      label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
       type,
       required: Boolean(field.required) && !readOnly,
       readOnly,
@@ -242,7 +261,7 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
       hasMany: Boolean(field.hasMany),
       min: typeof field.min === 'number' ? field.min : undefined,
       max: typeof field.max === 'number' ? field.max : undefined,
-      description: field.admin?.description,
+      description: labelText(field.admin?.description, locale) || undefined,
       system: readOnly || type === 'advanced',
     })
   }
@@ -254,18 +273,23 @@ function flattenFields(fields: any[], prefix = ''): DashboardFieldView[] {
 export function deriveFormFields(
   collection: any,
   slug: string,
-  options: { includePassword?: boolean; includeStatus?: boolean } = {},
+  options: {
+    includePassword?: boolean
+    includeStatus?: boolean
+    locale?: string | null
+  } = {},
 ): DashboardFieldView[] {
-  const fields = flattenFields(collection?.fields ?? [])
+  const locale = options.locale ?? undefined
+  const fields = flattenFields(collection?.fields ?? [], '', locale)
 
   if (collection?.upload) {
     fields.unshift({
       name: '__file',
-      label: 'Berkas',
+      label: translate(locale, 'admin.fields.file.label'),
       type: 'uploadFile',
       required: false,
       readOnly: false,
-      description: 'Pilih berkas untuk diunggah. Kosongkan bila tidak ingin mengganti berkas.',
+      description: translate(locale, 'admin.fields.file.description'),
       system: false,
     })
   }
@@ -273,12 +297,12 @@ export function deriveFormFields(
   if (options.includeStatus && collection?.versions?.drafts) {
     fields.push({
       name: '_status',
-      label: 'Status Publikasi',
+      label: translate(locale, 'admin.fields.publicationStatus.label'),
       type: 'select',
       required: false,
       readOnly: false,
       options: ['draft', 'published'],
-      description: 'Pilih draft untuk menyimpan tanpa publikasi.',
+      description: translate(locale, 'admin.fields.publicationStatus.description'),
       system: false,
     })
   }
@@ -288,11 +312,11 @@ export function deriveFormFields(
     if (!fields.some((field) => field.name === 'password')) {
       synthetic.push({
         name: 'password',
-        label: 'Kata Sandi',
+        label: translate(locale, 'admin.fields.password.label'),
         type: 'password',
         required: true,
         readOnly: false,
-        description: 'Minimal 8 karakter.',
+        description: translate(locale, 'admin.fields.password.description'),
         system: false,
       })
     }
@@ -302,7 +326,7 @@ export function deriveFormFields(
     if (!fields.some((field) => field.name === 'email')) {
       synthetic.push({
         name: 'email',
-        label: 'Email',
+        label: translate(locale, 'admin.fields.email.label'),
         type: 'email',
         required: true,
         readOnly: false,
@@ -727,7 +751,10 @@ export async function saveDashboardDocument({
   revalidate?: (slug: string) => void | Promise<void>
 }): Promise<ActionResult> {
   if (context.blocked) {
-    return { ok: false, error: 'Workspace tidak tersedia untuk host ini.' }
+    return {
+      ok: false,
+      error: translate(context.locale, 'errors.dashboard.workspaceUnavailable'),
+    }
   }
 
   const data = buildDashboardData(fields, values)
@@ -776,12 +803,19 @@ export async function saveDashboardDocument({
         draft: true,
       })
       if (!current) {
-        return { ok: false, error: 'Data tidak ditemukan pada workspace aktif.' }
+        return {
+          ok: false,
+          error: translate(context.locale, 'errors.dashboard.documentNotFound'),
+        }
       }
 
       const changes = changedFields(data, current)
       if (Object.keys(changes).length === 0 && userAccessRows === undefined) {
-        return { ok: true, id, message: 'Tidak ada perubahan untuk disimpan.' }
+        return {
+          ok: true,
+          id,
+          message: translate(context.locale, 'dashboard.form.noChanges'),
+        }
       }
 
       if (Object.keys(changes).length > 0) {
@@ -813,14 +847,19 @@ export async function saveDashboardDocument({
     return {
       ok: true,
       id: savedID ?? undefined,
-      message: id ? 'Perubahan berhasil disimpan.' : 'Data berhasil dibuat.',
+      message: id
+        ? translate(context.locale, 'common.updated')
+        : translate(context.locale, 'dashboard.form.created'),
     }
   } catch (error) {
     if (error instanceof Error) return { ok: false, error: error.message }
     if (error && typeof error === 'object' && 'message' in error) {
       return { ok: false, error: String((error as { message: unknown }).message) }
     }
-    return { ok: false, error: 'Operasi gagal. Silakan coba lagi.' }
+    return {
+      ok: false,
+      error: translate(context.locale, 'errors.dashboard.operationFailedRetry'),
+    }
   }
 }
 
@@ -840,10 +879,16 @@ export async function deleteDashboardDocuments({
   revalidate?: (slug: string) => void | Promise<void>
 }): Promise<ActionResult> {
   if (context.blocked) {
-    return { ok: false, error: 'Workspace tidak tersedia untuk host ini.' }
+    return {
+      ok: false,
+      error: translate(context.locale, 'errors.dashboard.workspaceUnavailable'),
+    }
   }
   if (!Array.isArray(ids) || ids.length === 0) {
-    return { ok: false, error: 'Pilih minimal satu data.' }
+    return {
+      ok: false,
+      error: translate(context.locale, 'dashboard.collection.selectAtLeastOne'),
+    }
   }
 
   let deleted = 0
@@ -859,7 +904,10 @@ export async function deleteDashboardDocuments({
         depth: 0,
       })
       if (!current) {
-        return { ok: false, error: `Data ${id} tidak ditemukan pada workspace aktif.` }
+        return {
+          ok: false,
+          error: translate(context.locale, 'errors.dashboard.documentNotFoundWithID', { id }),
+        }
       }
 
       await payload.delete({
@@ -874,13 +922,23 @@ export async function deleteDashboardDocuments({
       deleted += 1
     }
     await revalidate?.(slug)
-    return { ok: true, message: `${deleted} data berhasil dihapus.` }
+    return {
+      ok: true,
+      message: translate(context.locale, 'dashboard.collection.deletedCount', { count: deleted }),
+    }
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : (error as { message?: string })?.message || 'Operasi gagal.'
+      error instanceof Error ? error.message : (error as { message?: string })?.message ||
+        translate(context.locale, 'errors.dashboard.operationFailed')
     return {
       ok: false,
-      error: deleted > 0 ? `${deleted} data dihapus, tetapi sebagian gagal: ${message}` : message,
+      error:
+        deleted > 0
+          ? translate(context.locale, 'dashboard.collection.partialDeleteFailed', {
+              count: deleted,
+              error: message,
+            })
+          : message,
     }
   }
 }

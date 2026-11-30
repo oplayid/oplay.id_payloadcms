@@ -1,4 +1,6 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
+import { localizedLabel, translate } from '@/i18n/messages'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { APIError, type CollectionConfig } from 'payload'
 import { catalogEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
@@ -6,14 +8,14 @@ import { branchField } from '@/collections/shared/branchField'
 export const CatalogInquiries: CollectionConfig = {
   slug: 'catalog-inquiries',
   labels: {
-    singular: 'Pertanyaan Katalog',
-    plural: 'Pertanyaan Katalog',
+    singular: localizedLabel('ecommerce.dashboard.collections.catalogInquiries.singular'),
+    plural: localizedLabel('ecommerce.dashboard.collections.catalogInquiries.label'),
   },
   admin: {
     group: adminGroupLabel('ecommerce'),
     useAsTitle: 'customerName',
     defaultColumns: ['customerName', 'customerPhone', 'product', 'status', 'tenant'],
-    description: 'Lead/pertanyaan dari katalog (opsional, sebelum checkout WhatsApp).',
+    description: localizedLabel('admin.collections.catalogInquiries.description'),
   },
   access: {
     read: ({ req }) => Boolean(req.user),
@@ -23,7 +25,7 @@ export const CatalogInquiries: CollectionConfig = {
   },
   hooks: {
     beforeValidate: [
-      async ({ data, originalDoc }) => {
+      async ({ data, originalDoc, req }) => {
         if (!data) return data
         const next = { ...(data as Record<string, unknown>) }
         const original = (originalDoc || {}) as Record<string, unknown>
@@ -40,7 +42,7 @@ export const CatalogInquiries: CollectionConfig = {
               ? original.customerPhone
               : ''
         if (!name || !phone) {
-          throw new APIError('Nama dan nomor telepon pelanggan wajib diisi.', 400)
+          throw new APIError(translate(req?.locale, 'errors.inquiryIdentityRequired'), 400)
         }
         next.customerName = name
         next.customerPhone = phone
@@ -53,48 +55,47 @@ export const CatalogInquiries: CollectionConfig = {
       name: 'customerName',
       type: 'text',
       required: true,
-      label: 'Nama Pelanggan',
+      label: localizedFieldLabel('customerName'),
     },
     {
       name: 'customerPhone',
       type: 'text',
       required: true,
-      label: 'No. Telepon',
+      label: localizedFieldLabel('customerPhone'),
     },
     {
       name: 'product',
       type: 'relationship',
       relationTo: 'products',
-      label: 'Produk',
+      label: localizedFieldLabel('product'),
     },
     {
       name: 'variant',
       type: 'text',
-      label: 'Varian',
+      label: localizedFieldLabel('variants'),
     },
     {
       name: 'quantity',
       type: 'number',
       defaultValue: 1,
       min: 1,
-      label: 'Jumlah',
+      label: localizedFieldLabel('amount'),
     },
     {
       name: 'notes',
       type: 'textarea',
-      label: 'Catatan',
+      label: localizedFieldLabel('notes'),
     },
     {
       name: 'status',
       type: 'select',
       defaultValue: 'new',
       required: true,
-      label: 'Status',
-      options: [
-        { label: 'Baru', value: 'new' },
-        { label: 'Dihubungi', value: 'contacted' },
-        { label: 'Selesai', value: 'completed' },
-      ],
+      label: localizedFieldLabel('status'),
+      options: ['new', 'contacted', 'completed'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     branchField,
   ],

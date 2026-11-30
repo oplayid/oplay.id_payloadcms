@@ -11,7 +11,9 @@ import {
   isRequestLegalIntern,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPerubahanLegal, catatPenghapusanLegal } from '@/hooks/legal/auditLegal'
+import { clientPortalRelatedWhere } from '@/lib/legal/portalAccessTokens'
 import { legalMatterFilterOptions, legalUserFilterOptions } from '@/lib/legal/relationshipFilters'
 import { emitServiceEvent } from '@/platform/events'
 
@@ -48,7 +50,9 @@ const canReadDockets: Access = ({ req }): AccessResult => {
     const clientProfileId = getClientProfileId(user)
 
     if (clientProfileId) {
-      return { 'matter.client': { equals: clientProfileId } }
+      return clientPortalRelatedWhere(user, {
+        'matter.client': { equals: clientProfileId },
+      })
     }
   }
 
@@ -114,7 +118,10 @@ export const Dockets: CollectionConfig = {
     {
       name: 'eventType',
       type: 'select',
-      options: ['hearing', 'statutory_deadline', 'internal_deadline', 'meeting'],
+      options: ['hearing', 'statutory_deadline', 'internal_deadline', 'meeting'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     {
       name: 'startDateTime',

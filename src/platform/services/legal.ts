@@ -4,6 +4,7 @@ import { Dockets } from '@/collections/legal/Dockets'
 import { Expenses } from '@/collections/legal/Expenses'
 import { Invoices } from '@/collections/legal/Invoices'
 import { LegalDocuments } from '@/collections/legal/LegalDocuments'
+import { LegalPortalGrants } from '@/collections/legal/LegalPortalGrants'
 import { Matters } from '@/collections/legal/Matters'
 import { RetainerTransactions } from '@/collections/legal/RetainerTransactions'
 import { Tasks } from '@/collections/legal/Tasks'
@@ -26,6 +27,7 @@ export const legalService: ServiceManifest = {
     Tasks,
     Expenses,
     RetainerTransactions,
+    LegalPortalGrants,
   ],
   moduleGatedCollectionSlugs: [
     'contacts',
@@ -37,6 +39,7 @@ export const legalService: ServiceManifest = {
     'tasks',
     'expenses',
     'retainer-transactions',
+    'legal-portal-grants',
   ],
   cacheTags: [CACHE_TAGS.pages, CACHE_TAGS.legal],
   emits: ['legal.matter.changed', 'legal.docket.changed'],

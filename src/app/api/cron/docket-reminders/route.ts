@@ -2,8 +2,10 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 import type { CollectionSlug } from 'payload'
 
+import { normalizeAppLocale } from '@/i18n/locales'
 import { translate } from '@/i18n/messages'
 import { isSmtpEmailConfigured } from '@/lib/email'
+import { hasCronBearer } from '@/lib/platform/jobAccess'
 import { resolveTenantEmailIdentity } from '@/lib/platform/tenantEmail'
 
 const SEVENTY_TWO_HOURS = 72 * 60 * 60 * 1000
@@ -58,11 +60,9 @@ const asDate = (value: unknown): Date | null => {
  * masing-masing sebagai sudah diingatkan.
  */
 export async function GET(request: Request): Promise<Response> {
-  const cronSecret = process.env.CRON_SECRET
-  const authorization = request.headers.get('authorization') ?? ''
-
-  if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
-    return Response.json({ error: translate('id', 'errors.unauthorized') }, { status: 401 })
+  const locale = normalizeAppLocale(request.headers.get('x-locale'))
+  if (!hasCronBearer(request)) {
+    return Response.json({ error: translate(locale, 'errors.unauthorized') }, { status: 401 })
   }
 
   const payload = await getPayload({ config })
@@ -141,7 +141,7 @@ export async function GET(request: Request): Promise<Response> {
           }
         } catch (error) {
           payload.logger.error({
-            msg: translate('id', 'email.docket.unresolvedPicLog'),
+            msg: translate(locale, 'email.docket.unresolvedPicLog'),
             err: error instanceof Error ? error.message : String(error),
           })
         }
@@ -161,28 +161,28 @@ export async function GET(request: Request): Promise<Response> {
           await payload.sendEmail({
             ...(identity ? { from: identity.from, replyTo: identity.replyTo } : {}),
             to: recipients.join(', '),
-            subject: translate('id', 'email.docket.subject', {
-              title: title || translate('id', 'email.docket.fallbackTitle'),
+            subject: translate(locale, 'email.docket.subject', {
+              title: title || translate(locale, 'email.docket.fallbackTitle'),
             }),
             text: [
-              `${translate('id', 'email.docket.matterLabel')}: ${matterTitle || matterId || '-'}`,
-              `${translate('id', 'email.docket.eventLabel')}: ${title || '-'}`,
-              `${translate('id', 'email.docket.startsAtLabel')}: ${startsAt.toISOString()}`,
-              `${translate('id', 'email.docket.timeRemainingLabel')}: ${hoursUntil} ${translate('id', 'email.docket.hoursUnit')}`,
+              `${translate(locale, 'email.docket.matterLabel')}: ${matterTitle || matterId || '-'}`,
+              `${translate(locale, 'email.docket.eventLabel')}: ${title || '-'}`,
+              `${translate(locale, 'email.docket.startsAtLabel')}: ${startsAt.toISOString()}`,
+              `${translate(locale, 'email.docket.timeRemainingLabel')}: ${hoursUntil} ${translate(locale, 'email.docket.hoursUnit')}`,
             ].join('\n'),
           })
           emailSent = true
         } catch (error) {
           emailError = error instanceof Error ? error.message : String(error)
           payload.logger.error({
-            msg: translate('id', 'email.docket.emailFailedLog'),
+            msg: translate(locale, 'email.docket.emailFailedLog'),
             docketId: docket.id,
             err: emailError,
           })
         }
       } else if (recipients.length > 0 && startsAt) {
         payload.logger.warn({
-          msg: translate('id', 'email.docket.noSmtpLog'),
+          msg: translate(locale, 'email.docket.noSmtpLog'),
           docketId: docket.id,
         })
       }
@@ -218,9 +218,9 @@ export async function GET(request: Request): Promise<Response> {
     })
   } catch (error) {
     payload.logger.error({
-      msg: translate('id', 'errors.docketJobFailed'),
+      msg: translate(locale, 'errors.docketJobFailed'),
       err: error instanceof Error ? error.message : String(error),
     })
-    return Response.json({ error: translate('id', 'errors.docketJobFailed') }, { status: 500 })
+    return Response.json({ error: translate(locale, 'errors.docketJobFailed') }, { status: 500 })
   }
 }

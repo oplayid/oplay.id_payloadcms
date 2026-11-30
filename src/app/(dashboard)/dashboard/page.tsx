@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   BriefcaseBusiness,
+  Building2,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -20,11 +21,13 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 
-import { SERVICE_MODULE_LABELS } from '@/access/legal/roles'
+import { getChildTenantOverview } from '@/lib/dashboard/childTenants'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
+import { getMessages, translate, type MessageKey } from '@/i18n/messages'
 import { requireInternalUser } from '@/lib/legal/auth'
-import { fieldLabel, relationLabel, ROLE_LABELS } from '@/lib/legal/dashboard'
+import { fieldLabel, relationLabel, serviceModuleLabel } from '@/lib/legal/dashboard'
 import { formatDateID, formatIDR, statusLabel } from '@/lib/legal/formatters'
+import { effectiveRoleLabel } from '@/lib/platform/effectiveRole'
 import { cn } from '@/lib/legal/utils'
 
 import { ActivityTabs, type ActivityTab } from './components/activity-tabs'
@@ -43,6 +46,14 @@ import {
 
 type Doc = Record<string, any>
 type Params = { range?: string | string[] }
+
+const TENANT_CATEGORY_LABELS: Record<string, MessageKey> = {
+  platform: 'admin.tenantCategories.platform',
+  'law-firm': 'admin.tenantCategories.lawFirm',
+  'obh-nonprofit': 'admin.tenantCategories.legalAid',
+  'umkm-catalog': 'admin.tenantCategories.umkm',
+  'company-profile': 'admin.tenantCategories.companyProfile',
+}
 
 type QueryEnv = {
   payload: any
@@ -74,12 +85,23 @@ function number(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function greeting(): string {
+function intlLocale(locale: unknown): string {
+  return locale === 'en' ? 'en-US' : 'id-ID'
+}
+
+function greeting(locale: unknown): string {
   const hour = new Date().getHours()
-  if (hour < 11) return 'Selamat pagi'
-  if (hour < 15) return 'Selamat siang'
-  if (hour < 18) return 'Selamat sore'
-  return 'Selamat malam'
+  if (hour < 11) return translate(locale, 'dashboard.home.greeting.morning')
+  if (hour < 15) return translate(locale, 'dashboard.home.greeting.afternoon')
+  if (hour < 18) return translate(locale, 'dashboard.home.greeting.lateAfternoon')
+  return translate(locale, 'dashboard.home.greeting.evening')
+}
+
+function hours(value: number, locale: unknown): string {
+  const formatted = new Intl.NumberFormat(intlLocale(locale), {
+    maximumFractionDigits: 1,
+  }).format(value)
+  return `${formatted} ${translate(locale, 'dashboard.home.hoursUnit')}`
 }
 
 async function findDashboardDocs(
@@ -108,6 +130,17 @@ async function findDashboardDocs(
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await requireInternalUser()
   const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
+  const messages = getMessages(context.locale)
+  const t = (key: MessageKey, variables?: Record<string, string | number>) =>
+    translate(context.locale, key, variables)
+  const roleLabel = await effectiveRoleLabel({
+    payload,
+    user,
+    tenantID: context.tenantID,
+    branchID: context.branchID,
+    enabledModules,
+    locale: context.locale,
+  })
   const { range: rangeParam } = await searchParams
 
   const parsedRange = Number(first(rangeParam))
@@ -116,6 +149,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const from = new Date(now.getTime() - range * 24 * 60 * 60 * 1000)
   const soon = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)
   const env: QueryEnv = { payload, context, enabledModules, user }
+  const childOverview = await getChildTenantOverview({ payload, user, context })
 
   const activeModules = normalizeTenantModules(enabledModules)
   const canWeb = activeModules.includes('web-builder')
@@ -216,23 +250,35 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const kpiCandidates: Kpi[] = []
 
+  if (childOverview.available) {
+    kpiCandidates.push({
+      icon: Building2,
+      label: t('dashboard.home.kpi.childTenant'),
+      value: String(childOverview.total),
+      note: t('dashboard.home.kpi.childTenantNote'),
+      badge: t('dashboard.home.kpi.governance'),
+      href: '/dashboard/collections/tenants',
+      priority: 11,
+    })
+  }
+
   if (canWeb) {
     kpiCandidates.push(
       {
         icon: FileText,
-        label: 'Halaman website',
+        label: t('dashboard.home.kpi.websitePages'),
         value: String(pageCount?.totalDocs ?? 0),
-        note: 'halaman pada workspace aktif',
-        badge: 'Web',
+        note: t('dashboard.home.kpi.websitePagesNote'),
+        badge: t('dashboard.home.kpi.web'),
         href: '/dashboard/collections/pages',
         priority: 5,
       },
       {
         icon: Globe2,
-        label: 'Artikel',
+        label: t('dashboard.home.kpi.articles'),
         value: String(postCount?.totalDocs ?? 0),
-        note: 'artikel dan berita',
-        badge: 'Publikasi',
+        note: t('dashboard.home.kpi.articlesNote'),
+        badge: t('dashboard.home.kpi.publication'),
         href: '/dashboard/collections/posts',
         priority: 4,
       },
@@ -256,19 +302,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     kpiCandidates.push(
       {
         icon: BriefcaseBusiness,
-        label: 'Perkara aktif',
+        label: t('dashboard.home.kpi.activeMatters'),
         value: String(activeMatters.length),
-        note: `dari ${matterDocs.length} perkara terlihat`,
-        badge: 'Aktif',
+        note: t('dashboard.home.kpi.activeMattersNote', { total: matterDocs.length }),
+        badge: t('dashboard.home.kpi.active'),
         href: '/dashboard/collections/matters?status=open,on_hold',
         priority: 10,
       },
       {
         icon: CalendarClock,
-        label: 'Sidang 14 hari',
+        label: t('dashboard.home.kpi.hearings', { days: 14 }),
         value: String(docketResult?.totalDocs ?? 0),
-        note: 'agenda dan tenggat terdekat',
-        badge: 'Mendatang',
+        note: t('dashboard.home.kpi.hearingsNote'),
+        badge: t('dashboard.home.kpi.upcoming'),
         href: '/dashboard/collections/dockets',
         priority: 9,
       },
@@ -277,10 +323,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     if (canSee('activities')) {
       kpiCandidates.push({
         icon: Clock3,
-        label: 'Jam dapat ditagih',
-        value: `${billableHours.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam`,
-        note: `${range} hari terakhir`,
-        badge: `${range} hari`,
+        label: t('dashboard.home.kpi.billableHours'),
+        value: hours(billableHours, context.locale),
+        note: t('dashboard.home.kpi.billableNote', { days: range }),
+        badge: t('dashboard.home.kpi.days', { days: range }),
         href: '/dashboard/collections/activities',
         priority: 3,
       })
@@ -289,10 +335,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     if (canSee('invoices')) {
       kpiCandidates.push({
         icon: ReceiptText,
-        label: 'Piutang jatuh tempo',
-        value: formatIDR(agingAmount),
-        note: `${agingDocs.length} tagihan perlu ditindaklanjuti`,
-        badge: 'Jatuh tempo',
+        label: t('dashboard.home.kpi.overdueReceivables'),
+        value: formatIDR(agingAmount, context.locale),
+        note: t('dashboard.home.kpi.overdueNote', { total: agingDocs.length }),
+        badge: t('dashboard.home.kpi.overdue'),
         href: '/dashboard/collections/invoices?status=sent,partially_paid,overdue',
         priority: 7,
       })
@@ -301,10 +347,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     if (canSee('expenses')) {
       kpiCandidates.push({
         icon: FileCheck2,
-        label: 'SPJ menunggu',
+        label: t('dashboard.home.kpi.pendingExpenses'),
         value: String(expenseResult?.totalDocs ?? 0),
-        note: 'biaya perlu diperiksa',
-        badge: 'Pending',
+        note: t('dashboard.home.kpi.pendingExpensesNote'),
+        badge: messages.common.pending,
         href: '/dashboard/collections/expenses?approvalStatus=submitted',
         priority: 8,
       })
@@ -315,19 +361,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     kpiCandidates.push(
       {
         icon: Package,
-        label: 'Produk katalog',
+        label: t('dashboard.home.kpi.catalogProducts'),
         value: String(productCount?.totalDocs ?? 0),
-        note: 'produk yang dikelola tenant',
-        badge: 'Katalog',
+        note: t('dashboard.home.kpi.catalogProductsNote'),
+        badge: t('dashboard.home.kpi.catalog'),
         href: '/dashboard/collections/products',
         priority: 6,
       },
       {
         icon: Inbox,
-        label: 'Pertanyaan baru',
+        label: t('dashboard.home.kpi.newInquiries'),
         value: String(inquiryCount?.totalDocs ?? 0),
-        note: 'lead katalog belum dihubungi',
-        badge: 'Baru',
+        note: t('dashboard.home.kpi.newInquiriesNote'),
+        badge: t('dashboard.home.newBadge'),
         href: '/dashboard/collections/catalog-inquiries',
         priority: 8,
       },
@@ -341,22 +387,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const quickActions = [
     canCreateVisible('pages')
-      ? { href: '/dashboard/collections/pages/new', icon: FileText, label: 'Halaman baru' }
+      ? { href: '/dashboard/collections/pages/new', icon: FileText, label: t('dashboard.home.quick.newPage') }
       : null,
     canCreateVisible('matters')
-      ? { href: '/dashboard/collections/matters/new', icon: BriefcaseBusiness, label: 'Perkara baru' }
+      ? { href: '/dashboard/collections/matters/new', icon: BriefcaseBusiness, label: t('dashboard.home.quick.newMatter') }
       : null,
     canCreateVisible('dockets')
-      ? { href: '/dashboard/collections/dockets/new', icon: CalendarDays, label: 'Tambah jadwal' }
+      ? { href: '/dashboard/collections/dockets/new', icon: CalendarDays, label: t('dashboard.home.quick.addDocket') }
       : null,
     canCreateVisible('products')
-      ? { href: '/dashboard/collections/products/new', icon: Package, label: 'Produk baru' }
+      ? { href: '/dashboard/collections/products/new', icon: Package, label: t('dashboard.home.quick.newProduct') }
       : null,
     canSee('tenants') && canEdit('tenants', user, context.tenantID, context.branchID)
-      ? { href: '/dashboard/site-settings', icon: Settings, label: 'Pengaturan situs' }
+      ? { href: '/dashboard/site-settings', icon: Settings, label: t('dashboard.home.quick.siteSettings') }
       : null,
     canSee('matters')
-      ? { href: '/dashboard/conflict-check', icon: ShieldCheck, label: 'Cek benturan' }
+      ? { href: '/dashboard/conflict-check', icon: ShieldCheck, label: t('dashboard.home.quick.conflictCheck') }
       : null,
   ].filter((action): action is { href: string; icon: LucideIcon; label: string } => Boolean(action)).slice(0, 6)
 
@@ -366,10 +412,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     for (const expense of (expenseResult?.docs ?? []).slice(0, 3)) {
       pendingItems.push({
         id: `expense-${expense.id}`,
-        title: String(expense.title ?? expense.description ?? 'Biaya'),
-        detail: `${fieldLabel(String(expense.category ?? ''))} · ${formatIDR(expense.amount)}`,
+        title: String(expense.title ?? expense.description ?? t('dashboard.home.pending.expenseFallback')),
+        detail: `${fieldLabel(String(expense.category ?? ''), context.locale)} · ${formatIDR(expense.amount, context.locale)}`,
         href: `/dashboard/collections/expenses/${expense.id}`,
-        badge: 'SPJ',
+        badge: t('dashboard.home.pending.expenseBadge'),
       })
     }
   }
@@ -378,10 +424,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     for (const page of (draftPages?.docs ?? []).slice(0, 2)) {
       pendingItems.push({
         id: `page-${page.id}`,
-        title: String(page.title ?? 'Halaman'),
-        detail: 'Draf menunggu publikasi',
+        title: String(page.title ?? t('dashboard.home.pending.pageFallback')),
+        detail: t('dashboard.home.pending.draftWaiting'),
         href: `/dashboard/collections/pages/${page.id}`,
-        badge: 'Draf',
+        badge: messages.common.draft,
       })
     }
   }
@@ -391,9 +437,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       pendingItems.push({
         id: `inquiry-${inquiry.id}`,
         title: String(inquiry.customerName ?? inquiry.id),
-        detail: String(inquiry.customerPhone ?? 'Pertanyaan katalog baru'),
+        detail: String(inquiry.customerPhone ?? t('dashboard.home.pending.inquiryFallback')),
         href: `/dashboard/collections/catalog-inquiries/${inquiry.id}`,
-        badge: 'Lead',
+        badge: t('dashboard.home.pending.lead'),
       })
     }
   }
@@ -403,19 +449,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (canSee('dockets')) {
     tabs.push({
       id: 'dockets',
-      label: 'Jadwal Sidang',
+      label: t('dashboard.home.tabs.dockets'),
       icon: 'calendar',
       items: (docketResult?.docs ?? []).map((docket) => {
         const date = new Date(docket.startDateTime)
         return {
           id: String(docket.id),
-          title: String(docket.title ?? 'Agenda'),
-          subtitle: `${relationLabel(docket.matter)} · ${date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`,
+          title: String(docket.title ?? t('dashboard.home.tabs.eventFallback')),
+          subtitle: `${relationLabel(docket.matter, context.locale)} · ${date.toLocaleTimeString(intlLocale(context.locale), { hour: '2-digit', minute: '2-digit' })}`,
           meta: Number.isNaN(date.getTime())
-            ? '—'
-            : date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
+            ? messages.common.empty
+            : date.toLocaleDateString(intlLocale(context.locale), { day: '2-digit', month: 'short' }),
           status: String(docket.eventType ?? ''),
-          statusLabel: statusLabel(String(docket.eventType ?? '')),
+          statusLabel: statusLabel(String(docket.eventType ?? ''), context.locale),
           href: `/dashboard/collections/dockets/${docket.id}`,
         }
       }),
@@ -425,15 +471,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (canSee('matters')) {
     tabs.push({
       id: 'matters',
-      label: 'Perkara Terbaru',
+      label: t('dashboard.home.tabs.matters'),
       icon: 'briefcase',
       items: (matterResult?.docs ?? []).slice(0, 8).map((matter) => ({
         id: String(matter.id),
-        title: String(matter.title ?? matter.matterNumber ?? 'Perkara'),
-        subtitle: `${relationLabel(matter.client)} · ${formatDateID(matter.updatedAt)}`,
-        meta: String(matter.matterNumber ?? '').slice(0, 4) || 'PM',
+        title: String(matter.title ?? matter.matterNumber ?? t('dashboard.home.tabs.matterFallback')),
+        subtitle: `${relationLabel(matter.client, context.locale)} · ${formatDateID(matter.updatedAt, context.locale)}`,
+        meta: String(matter.matterNumber ?? '').slice(0, 4) || t('dashboard.home.matterCode'),
         status: String(matter.status ?? ''),
-        statusLabel: statusLabel(String(matter.status ?? '')),
+        statusLabel: statusLabel(String(matter.status ?? ''), context.locale),
         href: `/dashboard/collections/matters/${matter.id}`,
       })),
     })
@@ -442,15 +488,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (canSee('catalog-inquiries')) {
     tabs.push({
       id: 'inquiries',
-      label: 'Inquiry Katalog',
+      label: t('dashboard.home.tabs.inquiries'),
       icon: 'inbox',
       items: (recentInquiries?.docs ?? []).map((inquiry) => ({
         id: String(inquiry.id),
         title: String(inquiry.customerName ?? inquiry.id),
-        subtitle: `${String(inquiry.customerPhone ?? '')} · ${formatDateID(inquiry.createdAt)}`,
-        meta: 'IN',
+        subtitle: `${String(inquiry.customerPhone ?? '')} · ${formatDateID(inquiry.createdAt, context.locale)}`,
+        meta: t('dashboard.home.inquiryCode'),
         status: String(inquiry.status ?? ''),
-        statusLabel: statusLabel(String(inquiry.status ?? '')),
+        statusLabel: statusLabel(String(inquiry.status ?? ''), context.locale),
         href: `/dashboard/collections/catalog-inquiries/${inquiry.id}`,
       })),
     })
@@ -466,15 +512,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
     tabs.push({
       id: 'content',
-      label: 'Konten Web',
+      label: t('dashboard.home.tabs.webContent'),
       icon: 'globe',
       items: webRecent.map(({ doc, slug }) => ({
         id: String(doc.id),
         title: String(doc.title ?? doc.id),
-        subtitle: `${slug === 'pages' ? 'Halaman' : 'Artikel'} · ${formatDateID(doc.updatedAt)}`,
+        subtitle: `${t(slug === 'pages' ? 'dashboard.nav.items.pages' : 'dashboard.nav.items.posts')} · ${formatDateID(doc.updatedAt, context.locale)}`,
         meta: slug === 'pages' ? 'PG' : 'PS',
         status: String(doc._status ?? slug),
-        statusLabel: doc._status === 'draft' ? 'Draf' : slug === 'pages' ? 'Halaman' : 'Artikel',
+        statusLabel:
+          doc._status === 'draft'
+            ? messages.common.draft
+            : t(slug === 'pages' ? 'dashboard.nav.items.pages' : 'dashboard.nav.items.posts'),
         href: `/dashboard/collections/${slug}/${doc.id}`,
       })),
     })
@@ -487,16 +536,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     return counts
   }, {})
   const distribution = [
-    { key: 'open', label: 'Berjalan', shade: 'bg-zinc-900 dark:bg-zinc-100' },
-    { key: 'on_hold', label: 'Ditunda', shade: 'bg-zinc-400 dark:bg-zinc-600' },
-    { key: 'conflict_check', label: 'Cek konflik', shade: 'bg-zinc-200 dark:bg-zinc-700' },
-    { key: 'closed_won', label: 'Selesai', shade: 'bg-zinc-500 dark:bg-zinc-400' },
+    { key: 'open', label: t('dashboard.home.distribution.running'), shade: 'bg-zinc-900 dark:bg-zinc-100' },
+    { key: 'on_hold', label: t('dashboard.home.distribution.onHold'), shade: 'bg-zinc-400 dark:bg-zinc-600' },
+    { key: 'conflict_check', label: t('dashboard.home.distribution.conflictCheck'), shade: 'bg-zinc-200 dark:bg-zinc-700' },
+    { key: 'closed_won', label: t('dashboard.home.distribution.completed'), shade: 'bg-zinc-500 dark:bg-zinc-400' },
   ]
   const taskDocs = taskResult?.docs ?? []
   const activityDocs = activityResult?.docs ?? []
   const perLawyer = activityDocs.reduce<Record<string, number>>((accumulator, activity) => {
     const person = activity.user && typeof activity.user === 'object' ? activity.user : null
-    const key = String(person?.name ?? person?.email ?? 'Tanpa nama')
+    const key = String(person?.name ?? person?.email ?? messages.common.unnamed)
     accumulator[key] = (accumulator[key] ?? 0) + number(activity.durationHours)
     return accumulator
   }, {})
@@ -505,14 +554,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .slice(0, 5)
   const maxHours = Math.max(1, ...topLawyers.map((entry) => entry[1]))
 
-  const moduleLabel = activeModules.map((module) => SERVICE_MODULE_LABELS[module]).join(' · ')
+  const moduleLabel = activeModules
+    .map((module) => serviceModuleLabel(module, context.locale))
+    .join(' · ')
 
   return (
     <div className="space-y-4">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[10px] font-medium uppercase tracking-widest text-zinc-400">
-            {new Intl.DateTimeFormat('id-ID', {
+            {new Intl.DateTimeFormat(intlLocale(context.locale), {
               day: 'numeric',
               month: 'long',
               year: 'numeric',
@@ -520,11 +571,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             }).format(now)}
           </p>
           <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">
-            {greeting()}, {user.name?.split(' ')[0] ?? 'rekan'}
+            {greeting(context.locale)}, {user.name?.split(' ')[0] ?? t('dashboard.home.colleague')}
           </h2>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            {ROLE_LABELS[user.role ?? ''] ?? 'Staf'} ·{' '}
-            {moduleLabel ? `Modul aktif: ${moduleLabel}` : 'Belum ada modul aktif pada workspace ini.'}
+            {roleLabel} ·{' '}
+            {moduleLabel
+              ? t('dashboard.home.activeModules', { modules: moduleLabel })
+              : t('dashboard.home.noActiveModules')}
           </p>
         </div>
         <RangeTabs value={range} />
@@ -532,13 +585,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       {kpis.length === 0 ? (
         <section className="rounded-xl border border-zinc-200 bg-white p-8 text-center dark:border-zinc-800 dark:bg-[#111113]">
-          <p className="font-medium">Belum ada modul yang dapat ditampilkan</p>
+          <p className="font-medium">{t('dashboard.home.noModules.title')}</p>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Aktifkan Web Builder, Legal Management, atau E-Commerce Katalog pada ruang kerja ini, lalu muat ulang halaman.
+            {t('dashboard.home.noModules.description')}
           </p>
         </section>
       ) : (
-        <section aria-label="Indikator utama" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <section aria-label={t('dashboard.home.aria.indicators')} className="grid grid-cols-2 gap-4 xl:grid-cols-4">
           {kpis.map((kpi) => {
             const Icon = kpi.icon
             return (
@@ -562,6 +615,71 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </section>
       )}
 
+      {childOverview.available && (
+        <section
+          aria-label={t('dashboard.home.aria.childTenants')}
+          className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]"
+        >
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">{t('dashboard.home.child.title')}</h2>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                {t('dashboard.home.child.description')}
+              </p>
+            </div>
+            <Link
+              className="app-focus-ring rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              href="/dashboard/collections/tenants"
+            >
+              {t('dashboard.home.child.manage')}
+            </Link>
+          </div>
+
+          {childOverview.items.length === 0 ? (
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              {t('dashboard.home.child.empty')}
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {childOverview.items.map((item) => (
+                <Link
+                  className="app-focus-ring rounded-lg border border-zinc-200 p-3 transition-colors hover:border-zinc-300 hover:bg-zinc-50/60 dark:border-zinc-800 dark:hover:border-zinc-700 dark:hover:bg-zinc-900/40"
+                  href={`/dashboard/collections/tenants/${item.id}`}
+                  key={item.id}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{item.name}</p>
+                      <p className="truncate text-[11px] text-zinc-400">
+                        {item.slug || t('dashboard.home.child.noSlug')} ·{' '}
+                        {TENANT_CATEGORY_LABELS[item.workspaceCategory]
+                          ? t(TENANT_CATEGORY_LABELS[item.workspaceCategory])
+                          : item.workspaceCategory || t('dashboard.home.child.general')}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                        item.status === 'active'
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+                      )}
+                    >
+                      {item.status === 'active' ? messages.common.active : messages.common.suspended}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                    <span>{t('dashboard.home.child.matters', { count: item.activeMatters })}</span>
+                    <span>{t('dashboard.home.child.products', { count: item.products })}</span>
+                    <span>{t('dashboard.home.child.pages', { count: item.pages })}</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <ActivityTabs tabs={tabs} />
 
@@ -569,7 +687,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {quickActions.length > 0 && (
             <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Aksi cepat</h3>
+                <h3 className="text-sm font-semibold">{t('dashboard.shell.quickActions')}</h3>
                 <Plus aria-hidden="true" className="h-4 w-4 text-zinc-400" strokeWidth={1.75} />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -592,7 +710,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
           <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Menunggu tindakan</h3>
+              <h3 className="text-sm font-semibold">{t('dashboard.home.pending.title')}</h3>
               <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white dark:bg-zinc-100 dark:text-zinc-950">
                 {pendingItems.length}
               </span>
@@ -600,7 +718,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             {pendingItems.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-6 text-center">
                 <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-zinc-300 dark:text-zinc-600" strokeWidth={1.75} />
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">Semua sudah tertangani.</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {t('dashboard.home.pending.allHandled')}
+                </p>
               </div>
             ) : (
               <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
@@ -627,25 +747,27 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           {canSee('tasks') && (
             <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
               <div className="mb-1 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Tugas saya</h3>
+                <h3 className="text-sm font-semibold">{t('dashboard.home.tasks.title')}</h3>
                 <Link
                   className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50"
                   href="/dashboard/collections/tasks"
                 >
-                  Semua <ArrowRight aria-hidden="true" className="h-3 w-3" />
+                  {t('dashboard.home.tasks.all')} <ArrowRight aria-hidden="true" className="h-3 w-3" />
                 </Link>
               </div>
               {taskDocs.length === 0 ? (
-                <p className="py-4 text-xs text-zinc-500 dark:text-zinc-400">Tidak ada tugas terbuka.</p>
+                <p className="py-4 text-xs text-zinc-500 dark:text-zinc-400">
+                  {t('dashboard.home.tasks.empty')}
+                </p>
               ) : (
                 <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {taskDocs.slice(0, 3).map((task) => (
                     <QuickTaskItem
-                      dueDate={formatDateID(task.dueDate)}
+                      dueDate={formatDateID(task.dueDate, context.locale)}
                       id={String(task.id)}
                       key={task.id}
-                      matter={relationLabel(task.matter)}
-                      title={String(task.title ?? 'Tugas')}
+                      matter={relationLabel(task.matter, context.locale)}
+                      title={String(task.title ?? t('dashboard.home.tasks.fallback'))}
                       done={false}
                     />
                   ))}
@@ -663,14 +785,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
               <div className="mb-4 flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold">Komposisi perkara</h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Status perkara yang terlihat oleh Anda.</p>
+                  <h3 className="text-sm font-semibold">{t('dashboard.home.composition.title')}</h3>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {t('dashboard.home.composition.description')}
+                  </p>
                 </div>
                 <Link
                   className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50"
                   href="/dashboard/collections/matters"
                 >
-                  Kelola <ArrowRight aria-hidden="true" className="h-3 w-3" />
+                  {t('dashboard.home.composition.manage')} <ArrowRight aria-hidden="true" className="h-3 w-3" />
                 </Link>
               </div>
               <div className="flex h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
@@ -705,24 +829,26 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
               <div className="mb-4 flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold">Utilitas tim</h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Jam dapat ditagih dalam rentang ini.</p>
+                  <h3 className="text-sm font-semibold">{t('dashboard.home.team.title')}</h3>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {t('dashboard.home.team.description')}
+                  </p>
                 </div>
                 <TrendingUp aria-hidden="true" className="h-4 w-4 text-zinc-400" strokeWidth={1.75} />
               </div>
               <ul className="space-y-3">
-                {topLawyers.map(([name, hours]) => (
+                {topLawyers.map(([name, hoursValue]) => (
                   <li key={name}>
                     <div className="mb-1.5 flex items-center justify-between text-xs">
                       <span className="font-medium">{name}</span>
                       <span className="tabular-nums text-zinc-500 dark:text-zinc-400">
-                        {hours.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam
+                        {hours(hoursValue, context.locale)}
                       </span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                       <div
                         className="h-full rounded-full bg-zinc-900 dark:bg-zinc-100"
-                        style={{ width: `${Math.max(4, (hours / maxHours) * 100)}%` }}
+                        style={{ width: `${Math.max(4, (hoursValue / maxHours) * 100)}%` }}
                       />
                     </div>
                   </li>
@@ -737,8 +863,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <section className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111113]">
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold">Produk terbaru</h3>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Katalog yang baru diperbarui tenant ini.</p>
+              <h3 className="text-sm font-semibold">{t('dashboard.home.productsRecent.title')}</h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t('dashboard.home.productsRecent.description')}
+              </p>
             </div>
             <ShoppingBag aria-hidden="true" className="h-4 w-4 text-zinc-400" strokeWidth={1.75} />
           </div>
@@ -752,7 +880,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <Package aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-zinc-500" strokeWidth={1.75} />
                   <span className="min-w-0 flex-1 truncate text-xs font-medium">{String(product.name ?? product.id)}</span>
                   <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
-                    {product.price ? formatIDR(product.price) : '—'}
+                    {product.price ? formatIDR(product.price, context.locale) : messages.common.empty}
                   </span>
                 </Link>
               </li>

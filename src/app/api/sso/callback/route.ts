@@ -16,6 +16,8 @@ import {
   createSSOSessionTicket,
   readSSOStartState,
 } from '@/lib/ssoTicket'
+import { syncMembershipsToUser } from '@/lib/platform/membershipMirror'
+import { evaluateSSOAdoption, getOIDCClientID } from '@/lib/ssoConfig'
 import {
   findPlatformTenantByHost,
   resolveTenantByHost,
@@ -51,7 +53,7 @@ export async function GET(req: Request) {
 
   const issuer = getIssuer()
   const baseUrl = getServerURL()
-  const clientId = process.env.NEXT_PUBLIC_OIDC_CLIENT_ID || process.env.OIDC_CLIENT_ID || ''
+  const clientId = getOIDCClientID()
   const clientSecret = process.env.OIDC_CLIENT_SECRET || ''
 
   try {
@@ -94,25 +96,35 @@ export async function GET(req: Request) {
     })
 
     const existing = found.docs[0] as
-      | { id: string; ssoManaged?: boolean | null }
+      | { id: string; role?: string; ssoManaged?: boolean | null }
       | undefined
 
     // Akun dengan password lokal TIDAK boleh diadopsi diam-diam. Adopsi
-    // eksplisit juga butuh email terverifikasi dari IdP.
-    if (existing && !existing.ssoManaged) {
-      if (process.env.SSO_ADOPT_EXISTING !== 'true') {
-        return errorRedirect('SSOAccountExists', state.returnOrigin)
-      }
-      if (userInfo.email_verified !== true) {
-        return errorRedirect('EmailNotVerified', state.returnOrigin)
-      }
+    // eksplisit juga butuh email terverifikasi dari IdP, dan akun pengelola
+    // platform butuh opt-in terpisah.
+    const adoption = evaluateSSOAdoption({
+      ssoManaged: existing?.ssoManaged,
+      role: existing?.role,
+      emailVerified: userInfo.email_verified === true,
+      adoptExisting: process.env.SSO_ADOPT_EXISTING === 'true',
+      adoptPrivileged: process.env.SSO_ADOPT_PRIVILEGED === 'true',
+    })
+    if (!adoption.allowed) {
+      const code =
+        adoption.reason === 'privileged'
+          ? 'SSOPrivilegedAccount'
+          : adoption.reason === 'unverified'
+            ? 'EmailNotVerified'
+            : 'SSOAccountExists'
+      return errorRedirect(code, state.returnOrigin)
     }
 
     const ssoPassword = `${randomBytes(24).toString('base64url')}Ab1!`
+    let createdUserID: string | undefined
 
     if (!existing) {
-      // User SSO baru diberi akses ke tenant host asal (custom domain /
-      // subdomain). Root platform dipakai hanya sebagai fallback.
+      // User SSO baru diberi keanggotaan ke tenant host asal (custom domain /
+      // subdomain) lewat sumber kebenaran. Root platform dipakai fallback.
       const returnTenant = await resolveTenantByHost(state.returnHost)
       const rootTenant = await findPlatformTenantByHost()
       const defaultTenantSlug = process.env.PLATFORM_TENANT_SLUG
@@ -129,34 +141,43 @@ export async function GET(req: Request) {
         defaultTenantID = tenantResult.docs[0]?.id
       }
 
-      await payload.create({
+      const createdUser = await payload.create({
         collection: 'users',
         data: {
           email,
           password: ssoPassword,
           role: 'member',
           ssoManaged: true,
-          // Least privilege: akun SSO baru tidak otomatis mendapat akses
-          // layanan. Manager tenant yang menaikkan role sesuai kebutuhan.
-          ...(defaultTenantID
-            ? {
-                tenants: [
-                  {
-                    tenant: defaultTenantID,
-                    tenantRole: 'member',
-                    webServiceRole: 'none',
-                    webServiceScope: 'tenant',
-                    legalServiceRole: 'none',
-                    legalServiceScope: 'tenant',
-                    catalogServiceRole: 'none',
-                    catalogServiceScope: 'tenant',
-                  },
-                ],
-              }
-            : {}),
         } as never,
         overrideAccess: true,
       })
+      createdUserID = String(createdUser.id)
+
+      if (defaultTenantID) {
+        // `users.tenants[]` adalah proyeksi; jangan ditulis langsung. Buat
+        // keanggotaan kanonik dulu, lalu biarkan mirror yang menyusunnya.
+        const req = {
+          payload,
+          user: createdUser,
+          context: { skipAuditLog: false, skipMirrorSync: true },
+          headers: new Headers(),
+        } as never
+        const membership = await payload.create({
+          collection: 'tenant-memberships' as never,
+          data: {
+            user: createdUserID,
+            tenant: defaultTenantID,
+            tenantRole: 'member',
+            status: 'active',
+          } as never,
+          depth: 0,
+          overrideAccess: true,
+          req,
+          context: { skipMembershipValidation: true } as never,
+        })
+        await syncMembershipsToUser({ userID: createdUserID, req })
+        void membership
+      }
     } else {
       await payload.update({
         collection: 'users',

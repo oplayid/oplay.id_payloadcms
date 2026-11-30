@@ -21,7 +21,7 @@ import {
   brandingIcons,
   getRequestBranding,
 } from '@/lib/webbuilder/tenantBranding'
-import { userHasTenantAccess } from '@/access'
+import { canPreviewWebBuilder } from '@/lib/webbuilder/previewAccess'
 import type { User } from '@/payload-types'
 
 type Props = {
@@ -55,7 +55,7 @@ async function getRequestState() {
   // Cookie preview yang tersisa di browser publik tidak membocorkan draft.
   const user = draft.isEnabled ? await getAuthenticatedUser(requestHeaders) : null
 
-  return { host, isPreview: Boolean(user), user }
+  return { host, draftEnabled: draft.isEnabled, user }
 }
 
 /**
@@ -79,13 +79,42 @@ const resolveRequest = cache(
   },
 )
 
-/** Draft hanya boleh dilihat oleh anggota tenant pemilik konten. */
+/**
+ * Draft hanya dipakai bila draftMode aktif, user masih login, dan user punya
+ * grant editor Web Builder pada tenant/cabang hasil resolusi. Tanpa grant
+ * tersebut, request jatuh ke konten published—bukan 404 dan bukan draft bocor.
+ */
+async function resolveForRequest(
+  host: string,
+  segments: string[],
+  draftEnabled: boolean,
+  user: User | null,
+): Promise<{ resolved: ResolvedRequest; isPreview: boolean }> {
+  if (!draftEnabled || !user) {
+    return { resolved: await resolveRequest(host, segments, false), isPreview: false }
+  }
+
+  const previewResolved = await resolveRequest(host, segments, true)
+  if (!previewResolved?.data.isPreview) {
+    return { resolved: previewResolved, isPreview: false }
+  }
+
+  const tenantID =
+    previewResolved.kind === 'page' ? previewResolved.data.tenant.id : previewResolved.data.tenantID
+  if (canPreviewWebBuilder(user, tenantID, previewResolved.data.branchID)) {
+    return { resolved: previewResolved, isPreview: true }
+  }
+
+  return { resolved: await resolveRequest(host, segments, false), isPreview: false }
+}
+
+/** Draft hanya boleh dilihat oleh editor Web Builder tenant pemilik konten. */
 function canViewData(resolved: ResolvedRequest, user: User | null): boolean {
   if (!resolved) return false
   const { data } = resolved
   if (!data.isPreview) return true
   const tenantID = resolved.kind === 'page' ? data.tenant.id : data.tenantID
-  return Boolean(user && userHasTenantAccess(user, tenantID))
+  return canPreviewWebBuilder(user, tenantID, data.branchID)
 }
 
 function metaFromResolved(resolved: ResolvedRequest) {
@@ -102,11 +131,16 @@ function metaFromResolved(resolved: ResolvedRequest) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { segments = [] } = await params
-  const [{ host, isPreview, user }, { branding }] = await Promise.all([
+  const [{ host, draftEnabled, user }, { branding }] = await Promise.all([
     getRequestState(),
     getRequestBranding(),
   ])
-  const resolved = await resolveRequest(host, segments, isPreview)
+  const { resolved, isPreview } = await resolveForRequest(
+    host,
+    segments,
+    draftEnabled,
+    user,
+  )
 
   const info = canViewData(resolved, user) ? metaFromResolved(resolved) : null
 
@@ -161,8 +195,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function UniversalPage({ params }: Props) {
   const { segments = [] } = await params
-  const { host, isPreview, user } = await getRequestState()
-  const resolved = await resolveRequest(host, segments, isPreview)
+  const { host, draftEnabled, user } = await getRequestState()
+  const { resolved, isPreview } = await resolveForRequest(
+    host,
+    segments,
+    draftEnabled,
+    user,
+  )
 
   // URL lama dari halaman/artikel yang di-rename: arahkan permanen ke path
   // barunya. Preview tidak dialihkan agar editor bisa membuka draft.

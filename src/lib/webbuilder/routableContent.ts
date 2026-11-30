@@ -2,8 +2,10 @@ import { cache } from 'react'
 import { getPayload, type Where } from 'payload'
 import config from '@payload-config'
 import type { Tenant } from '@/payload-types'
+import { relationID } from '@/lib/platform/ids'
 import { cacheQuery } from './contentCache'
 import { getThemeData } from './getTheme'
+import { themeRefValue } from './themeRef'
 import { buildCanonicalURLs, faviconFromTenant, type LayoutMode } from './pageBuilder'
 import {
   ROUTABLE_COLLECTIONS,
@@ -32,6 +34,8 @@ export type RoutableContentData = {
   doc: RoutableDoc
   tenant: Tenant
   tenantID: string
+  /** ID cabang dokumen, dipakai untuk membatasi preview grant bercakupan cabang. */
+  branchID?: string | null
   site: SiteContext
   theme: Record<string, any>
   favicon: string
@@ -254,10 +258,9 @@ export const getRoutableForRequest = cache(
 
     const tenant = site.tenant as Tenant & {
       favicon?: string | null
-      themePreset?: string | null
     }
 
-    const theme = await getThemeData((tenant.themePreset as string | null | undefined) || null)
+    const theme = await getThemeData(themeRefValue(tenant.themePreset))
     const chrome = await getTenantChrome(tenant.id)
 
     const { canonicalURL, alternateURLs } = buildCanonicalURLs({
@@ -277,6 +280,7 @@ export const getRoutableForRequest = cache(
       doc: entry,
       tenant,
       tenantID: tenant.id,
+      branchID: relationID(entry.branch),
       site,
       theme,
       favicon: faviconFromTenant(tenant),

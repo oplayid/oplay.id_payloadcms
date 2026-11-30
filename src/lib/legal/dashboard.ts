@@ -1,186 +1,133 @@
 /**
  * Label dan peta navigasi yang aman untuk klien pada ruang kerja internal.
  *
- * Berkas ini sengaja tidak mengimpor modus khusus peladen agar halaman peladen
- * dan komponen klien memakai kata-kata Bahasa Indonesia yang sama.
+ * Seluruh teks berasal dari `src/i18n/catalog.ts`. Berkas ini sengaja tidak
+ * mengimpor modus khusus peladen agar halaman peladen dan komponen klien
+ * memakai kata-kata yang sama untuk locale yang sama.
  */
+
+import { normalizeAppLocale } from '@/i18n/locales'
+import { getMessages, translate, type MessageKey, type Messages } from '@/i18n/messages'
 
 import {
   getUserServiceRole,
+  hasManagerServiceRoleForTenant,
   hasServiceRoleForTenant,
   isSuperAdmin,
   isTenantManager,
-  SERVICE_MODULE_LABELS,
+  MANAGED_SERVICE_MODULES,
   type ServiceModule,
 } from '@/access/legal/roles'
 
+type LocaleLike = string | null | undefined
 
-export const ROLE_LABELS: Record<string, string> = {
-  superadmin: 'Pengelola platform',
-  member: 'Anggota',
-  managing_partner: 'Mitra pengelola',
-  senior_associate: 'Pengacara senior',
-  associate: 'Pengacara',
-  paralegal: 'Asisten hukum',
-  finance: 'Keuangan',
-  direktur: 'Direktur',
-  pengacara_publik: 'Pengacara publik',
-  bendahara: 'Bendahara',
-  administrasi: 'Administrasi',
-  internship: 'Magang',
-  lawfirm: 'Firma hukum',
-  'legal-aid': 'Organisasi bantuan hukum (LBH/OBH)',
-  client: 'Klien',
-  owner: 'Pengelola utama',
-  branch_manager: 'Pengelola cabang',
-  editor: 'Penyunting',
-  marketing: 'Pemasaran',
-  staff: 'Staf',
-  manager: 'Pengelola (lawas)',
-  viewer: 'Pembaca',
-  none: 'Tanpa akses',
+const MODULE_LABEL_KEYS: Record<ServiceModule, MessageKey> = {
+  'web-builder': 'admin.services.webBuilder',
+  'legal-cases': 'admin.services.legal',
+  'ecommerce-catalog': 'admin.services.ecommerce',
 }
 
-const EXTRA_LABELS: Record<string, string> = {
-  // Label kolom yang belum tercakup oleh statusLabel() pada formatters.ts
-  individual: 'Perorangan',
-  company: 'Badan Hukum',
-  corporation: 'Badan Hukum',
-  government: 'Instansi Pemerintah',
-  government_institution: 'Instansi Pemerintah',
-  client: 'Klien',
-  opposing_party: 'Pihak Lawan',
-  witness: 'Saksi',
-  court_official: 'Pejabat Pengadilan',
-  notary: 'Notaris',
-  expert: 'Ahli',
-  other: 'Lainnya',
-  litigation: 'Litigasi',
-  non_litigation: 'Non-litigasi',
-  pro_bono: 'Pro Bono',
-  hourly: 'Per Jam',
-  flat_fee: 'Tarif Tetap',
-  retainer: 'Honorarium Tetap',
-  deposit: 'Setoran',
-  deduction: 'Potongan',
-  refund: 'Pengembalian',
-  bank_transfer: 'Transfer Bank',
-  virtual_account: 'Rekening Virtual',
-  cash: 'Tunai',
-  invoice_offset: 'Potong Tagihan',
-  power_of_attorney: 'Surat Kuasa',
-  pleading: 'Surat Plaidoi',
-  evidence: 'Alat Bukti',
-  court_decision: 'Putusan Pengadilan',
-  contract: 'Kontrak',
-  correspondence: 'Korespondensi',
-  court_fee: 'Biaya Pengadilan',
-  stamp_duty: 'Bea Meterai',
-  travel_accommodation: 'Perjalanan & Akomodasi',
-  courier_notary: 'Kurir & Notaris',
-  expert_witness: 'Ahli / Saksi',
-  drafting: 'Penyusunan Dokumen',
-  court_hearing: 'Sidang Pengadilan',
-  client_meeting: 'Rapat Klien',
-  legal_research: 'Riset Hukum',
-  correspondence_internal: 'Korespondensi',
-  administration: 'Administrasi',
-  low: 'Rendah',
-  medium: 'Sedang',
-  high: 'Tinggi',
-  urgent: 'Mendesak',
-  refunded: 'Dikembalikan',
+const ROLE_VALUE_KEYS: Record<string, keyof Messages['roles']> = {
+  platform_owner: 'platformOwner',
+  superadmin: 'superadmin',
+  member: 'member',
+  managing_partner: 'managingPartner',
+  senior_associate: 'seniorAssociate',
+  associate: 'associate',
+  paralegal: 'paralegal',
+  finance: 'finance',
+  direktur: 'direktur',
+  pengacara_publik: 'pengacaraPublik',
+  bendahara: 'bendahara',
+  administrasi: 'administrasi',
+  internship: 'internship',
+  lawfirm: 'lawfirm',
+  'legal-aid': 'legalAid',
+  client: 'client',
+  owner: 'owner',
+  branch_manager: 'branchManager',
+  staff: 'staff',
+  manager: 'manager',
+  viewer: 'viewer',
+  none: 'none',
 }
 
-/** Label Bahasa Indonesia untuk nama kolom Payload pada formulir, tabel, dan detail. */
-const FIELD_LABELS: Record<string, string> = {
-  alt: 'Teks Alternatif',
-  activityType: 'Jenis Aktivitas',
-  address: 'Alamat',
-  amount: 'Jumlah',
-  amountPaid: 'Jumlah Dibayar',
-  appliedRate: 'Tarif Terpakai',
-  approvalStatus: 'Status Persetujuan',
-  assignedBy: 'Ditugaskan Oleh',
-  assignedTeam: 'Tim Penanggung Jawab',
-  assignedTo: 'Ditugaskan Kepada',
-  balanceDue: 'Sisa Tagihan',
-  billedActivities: 'Aktivitas Ditagihkan',
-  billedExpenses: 'Biaya Ditagihkan',
-  billingMethod: 'Metode Penagihan',
-  billingStatus: 'Status Penagihan',
-  caseRegisterNumber: 'Nomor Register Perkara',
-  category: 'Kategori',
-  client: 'Klien',
-  clientProfile: 'Profil Klien',
-  courtDetails: 'Detail Pengadilan',
-  courtName: 'Nama Pengadilan',
-  currentStage: 'Tahap Saat Ini',
-  date: 'Tanggal',
-  description: 'Keterangan',
-  documentCategory: 'Kategori Dokumen',
-  documentNumber: 'Nomor Dokumen',
-  dueDate: 'Jatuh Tempo',
-  durationHours: 'Durasi (Jam)',
-  email: 'Email',
-  entityType: 'Jenis Entitas',
-  eventType: 'Jenis Acara',
-  filename: 'Nama Berkas',
-  fullName: 'Nama Lengkap',
-  hourlyRate: 'Tarif Per Jam',
-  identityNumber: 'Nomor Identitas',
-  incidentDate: 'Tanggal Kejadian',
-  invoiceNumber: 'Nomor Tagihan',
-  isBillable: 'Dapat Ditagih',
-  isReimbursable: 'Dapat Diganti',
-  isSharedWithClient: 'Dibagikan ke Klien',
-  isVisibleToClient: 'Terlihat oleh Klien',
-  issueDate: 'Tanggal Terbit',
-  leadLawyer: 'Pengacara Utama',
-  location: 'Lokasi',
-  matter: 'Perkara',
-  matterNumber: 'Nomor Perkara',
-  matterType: 'Jenis Perkara',
-  manualAmount: 'Jumlah Manual',
-  name: 'Nama',
-  notes: 'Catatan',
-  opposingParties: 'Pihak Lawan',
-  password: 'Kata Sandi',
-  paymentMethod: 'Metode Pembayaran',
-  phone: 'Telepon',
-  phoneNumber: 'Nomor Telepon',
-  pic: 'Penanggung Jawab',
-  picName: 'Nama Penanggung Jawab',
-  practiceArea: 'Bidang Hukum',
-  priority: 'Prioritas',
-  receipt: 'Bukti Pembayaran',
-  referenceInvoice: 'Tagihan Terkait',
-  reminderSent: 'Pengingat Terkirim',
-  retainerApplied: 'Potongan Honorarium',
-  retainerBalance: 'Saldo Honorarium',
-  role: 'Peran',
-  startDateTime: 'Waktu Mulai',
-  status: 'Status',
-  subtotal: 'Subtotal',
-  taxAmount: 'Jumlah PPN',
-  taxPercentage: 'Persentase PPN',
-  timelineUpdates: 'Pembaruan Kronologi',
-  title: 'Judul',
-  totalAmount: 'Total Tagihan',
-  transactionDate: 'Tanggal Transaksi',
-  transactionType: 'Jenis Transaksi',
-  uploadedBy: 'Diunggah Oleh',
-  url: 'Tautan',
-  user: 'Pengguna',
+const ORGANIZATION_KEYS: Record<string, keyof Messages['legal']['organizationType']> = {
+  lawfirm: 'lawfirm',
+  'legal-aid': 'legalAid',
 }
 
-export function fieldLabel(value?: string | null): string {
-  if (!value) return '—'
+function camelize(value: string): string {
+  return value
+    .replace(/[_-]+([a-z0-9])/gi, (_match, character: string) => character.toUpperCase())
+    .replace(/^[A-Z]/, (character) => character.toLowerCase())
+}
+
+function hasOwn(source: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(source, key)
+}
+
+/** Kompatibilitas konsumen lama; nilainya tetap berasal dari katalog. */
+export const ROLE_LABELS: Record<string, string> = Object.fromEntries(
+  Object.entries(ROLE_VALUE_KEYS).map(([value, key]) => [
+    value,
+    translate('id', `roles.${key}` as MessageKey),
+  ]),
+)
+
+export function roleLabel(value?: string | null, locale?: LocaleLike): string {
+  if (!value) return getMessages(normalizeAppLocale(locale)).common.empty
+  const key = ROLE_VALUE_KEYS[String(value)]
+  if (!key) return fieldLabel(value, locale)
+  return translate(locale, `roles.${key}` as MessageKey)
+}
+
+export function serviceModuleLabel(value?: string | null, locale?: LocaleLike): string {
+  if (!value) return getMessages(normalizeAppLocale(locale)).common.empty
+  const key = MODULE_LABEL_KEYS[value as ServiceModule]
+  if (!key) return fieldLabel(value, locale)
+  return translate(locale, key)
+}
+
+export function organizationTypeLabel(value?: string | null, locale?: LocaleLike): string {
+  if (!value) return getMessages(normalizeAppLocale(locale)).common.empty
+  const key = ORGANIZATION_KEYS[String(value)]
+  if (!key) return fieldLabel(value, locale)
+  return translate(locale, `legal.organizationType.${key}` as MessageKey)
+}
+
+function fieldMessageKey(value: string): MessageKey | null {
+  const messages = getMessages('id')
+  const camel = camelize(value)
+
+  if (ROLE_VALUE_KEYS[value]) return `roles.${ROLE_VALUE_KEYS[value]}` as MessageKey
+  if (MODULE_LABEL_KEYS[value as ServiceModule]) return MODULE_LABEL_KEYS[value as ServiceModule]
+  if (hasOwn(messages.legal.status, value)) return `legal.status.${value}` as MessageKey
+  if (hasOwn(messages.legal.matterType, value)) return `legal.matterType.${value}` as MessageKey
+  if (hasOwn(messages.legal.practiceArea, value)) return `legal.practiceArea.${value}` as MessageKey
+  if (hasOwn(messages.legal.options.values, camel)) {
+    return `legal.options.values.${camel}` as MessageKey
+  }
+  if (hasOwn(messages.legal.fields, value)) return `legal.fields.${value}` as MessageKey
+  if (hasOwn(messages.ecommerce.dashboard.fields, value)) {
+    return `ecommerce.dashboard.fields.${value}` as MessageKey
+  }
+  if (hasOwn(messages.ecommerce.dashboard.options.inquiryStatus, value)) {
+    return `ecommerce.dashboard.options.inquiryStatus.${value}` as MessageKey
+  }
+  if (hasOwn(messages.ecommerce.dashboard.options.stockStatus, camel)) {
+    return `ecommerce.dashboard.options.stockStatus.${camel}` as MessageKey
+  }
+
+  return null
+}
+
+/** Label field/kolom/opsi dari katalog, dengan fallback humanis. */
+export function fieldLabel(value?: string | null, locale?: LocaleLike): string {
+  if (!value) return getMessages(normalizeAppLocale(locale)).common.empty
   const key = String(value)
-  if (SERVICE_MODULE_LABELS[key as ServiceModule]) return SERVICE_MODULE_LABELS[key as ServiceModule]
-  if (ROLE_LABELS[key]) return ROLE_LABELS[key]
-  if (EXTRA_LABELS[key]) return EXTRA_LABELS[key]
-  if (FIELD_LABELS[key]) return FIELD_LABELS[key]
+  const messageKey = fieldMessageKey(key)
+  if (messageKey) return translate(locale, messageKey)
 
   return key
     .replace(/[_-]+/g, ' ')
@@ -188,9 +135,18 @@ export function fieldLabel(value?: string | null): string {
     .replace(/\b\w/gu, (character) => character.toUpperCase())
 }
 
+/** Label Payload `{ id, en }` untuk sebuah nilai field/opsi. */
+export function localizedFieldLabel(value: string): Record<string, string> {
+  return {
+    id: fieldLabel(value, 'id'),
+    en: fieldLabel(value, 'en'),
+  }
+}
+
 /** Label sederhana untuk relasi Payload (ID atau dokumen yang sudah diisi). */
-export function relationLabel(value: unknown): string {
-  if (value === null || value === undefined) return '—'
+export function relationLabel(value: unknown, locale?: LocaleLike): string {
+  const empty = getMessages(normalizeAppLocale(locale)).common.empty
+  if (value === null || value === undefined) return empty
   if (typeof value === 'string' || typeof value === 'number') return String(value)
   if (typeof value === 'object') {
     const doc = value as Record<string, unknown>
@@ -199,15 +155,15 @@ export function relationLabel(value: unknown): string {
     }
     if (doc.id !== undefined) return String(doc.id)
   }
-  return '—'
+  return empty
 }
 
-export function initials(name?: string | null): string {
+export function initials(name?: string | null, locale?: LocaleLike): string {
   const parts = String(name ?? '')
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-  if (parts.length === 0) return '?'
+  if (parts.length === 0) return getMessages(normalizeAppLocale(locale)).common.initialFallback
   return `${parts[0][0] ?? ''}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toUpperCase()
 }
 
@@ -234,6 +190,7 @@ export type TenantModule = 'web-builder' | 'legal-cases' | 'ecommerce-catalog'
 export type NavItem = {
   href: string
   label: string
+  labelKey: MessageKey
   icon: string
   badge?: string
   module?: TenantModule
@@ -246,6 +203,7 @@ export type NavItem = {
 
 export type NavGroup = {
   label: string
+  labelKey: MessageKey
   items: NavItem[]
   module?: TenantModule
   roles?: string[]
@@ -255,13 +213,10 @@ export type NavGroup = {
 }
 
 /**
- * Peran layanan memakai satu nama per kategori: `editor` untuk Web Builder dan
- * `marketing` untuk E-Commerce Katalog. Legal tetap memakai banyak peran.
- * Pengelola platform, pengelola utama, dan pengelola cabang mendapat peran layanan
- * otomatis lewat `getUserServiceGrant`.
+ * Web Builder dan E-Commerce tidak punya peran staf: menu keduanya hanya untuk
+ * `owner`/`branch_manager` yang wewenangnya diturunkan dari keanggotaan. Legal
+ * tetap memakai banyak peran grant.
  */
-const WEB_MENU_ROLES = ['editor']
-const CATALOG_MENU_ROLES = ['marketing']
 const LEGAL_MENU_ROLES = [
   'managing_partner',
   'direktur',
@@ -278,144 +233,105 @@ const LEGAL_CALENDAR_ROLES = [...LEGAL_MENU_ROLES, 'internship']
 const LEGAL_ADMIN_HIDDEN_ROLES = ['administrasi', 'internship']
 const FINANCE_HIDDEN_ROLES = ['associate', 'paralegal', 'administrasi', 'internship']
 
+function navItem(
+  href: string,
+  icon: string,
+  labelKey: MessageKey,
+  options: Partial<Omit<NavItem, 'href' | 'icon' | 'labelKey'>> = {},
+): NavItem {
+  return { href, icon, labelKey, label: translate('id', labelKey), ...options }
+}
+
+function navGroup(
+  labelKey: MessageKey,
+  options: Omit<NavGroup, 'label' | 'labelKey'>,
+): NavGroup {
+  return { labelKey, label: translate('id', labelKey), ...options }
+}
+
 export const NAV_GROUPS: NavGroup[] = [
-  {
-    label: 'Ringkasan',
+  navGroup('dashboard.nav.groups.summary', {
     items: [
-      { href: '/dashboard', icon: 'layout-dashboard', label: 'Ikhtisar' },
-      {
-        href: '/dashboard/calendar',
-        icon: 'calendar-days',
-        label: 'Kalender Sidang',
+      navItem('/dashboard', 'layout-dashboard', 'dashboard.nav.items.overview'),
+      navItem('/dashboard/calendar', 'calendar-days', 'dashboard.nav.items.calendar', {
         module: 'legal-cases',
         roles: LEGAL_CALENDAR_ROLES,
-      },
-      {
-        href: '/dashboard/conflict-check',
-        icon: 'shield-check',
-        label: 'Cek Benturan',
+      }),
+      navItem('/dashboard/conflict-check', 'shield-check', 'dashboard.nav.items.conflictCheck', {
         module: 'legal-cases',
         roles: LEGAL_MENU_ROLES,
         hiddenRoles: LEGAL_ADMIN_HIDDEN_ROLES,
-      },
+      }),
     ],
-  },
-  {
-    label: 'Web Builder',
+  }),
+  navGroup('dashboard.nav.groups.webBuilder', {
     module: 'web-builder',
-    roles: WEB_MENU_ROLES,
     items: [
-      { href: '/dashboard/collections/pages', icon: 'globe', label: 'Halaman' },
-      { href: '/dashboard/collections/posts', icon: 'file-text', label: 'Artikel' },
-      { href: '/dashboard/collections/events', icon: 'calendar-days', label: 'Acara' },
-      { href: '/dashboard/collections/members', icon: 'users', label: 'Anggota' },
-      { href: '/dashboard/collections/branches', icon: 'git-branch', label: 'Cabang' },
-      { href: '/dashboard/collections/media', icon: 'image', label: 'Media' },
-      { href: '/dashboard/collections/redirects', icon: 'corner-up-right', label: 'Redirect' },
-      { href: '/dashboard/collections/guests', icon: 'user-round', label: 'Tamu Undangan' },
+      navItem('/dashboard/collections/pages', 'globe', 'dashboard.nav.items.pages'),
+      navItem('/dashboard/collections/posts', 'file-text', 'dashboard.nav.items.posts'),
+      navItem('/dashboard/collections/events', 'calendar-days', 'dashboard.nav.items.events'),
+      navItem('/dashboard/collections/members', 'users', 'dashboard.nav.items.members'),
+      navItem('/dashboard/collections/branches', 'git-branch', 'dashboard.nav.items.branches'),
+      navItem('/dashboard/collections/media', 'image', 'dashboard.nav.items.media'),
+      navItem('/dashboard/collections/redirects', 'corner-up-right', 'dashboard.nav.items.redirects'),
+      navItem('/dashboard/collections/guests', 'user-round', 'dashboard.nav.items.guests'),
     ],
-  },
-  {
-    label: 'Legal Management',
+  }),
+  navGroup('dashboard.nav.groups.legal', {
     module: 'legal-cases',
     roles: LEGAL_MENU_ROLES,
     items: [
-      { href: '/dashboard/collections/matters', icon: 'briefcase', label: 'Perkara' },
-      { href: '/dashboard/collections/contacts', icon: 'users', label: 'Kontak' },
-      { href: '/dashboard/collections/dockets', icon: 'calendar-clock', label: 'Agenda Sidang' },
-      {
-        href: '/dashboard/collections/legal-documents',
-        icon: 'folder-open',
-        label: 'Dokumen',
+      navItem('/dashboard/collections/matters', 'briefcase', 'dashboard.nav.items.matters'),
+      navItem('/dashboard/collections/contacts', 'users', 'dashboard.nav.items.contacts'),
+      navItem('/dashboard/collections/dockets', 'calendar-clock', 'dashboard.nav.items.dockets'),
+      navItem('/dashboard/collections/legal-documents', 'folder-open', 'dashboard.nav.items.documents', {
         hiddenRoles: LEGAL_ADMIN_HIDDEN_ROLES,
-      },
-      {
-        href: '/dashboard/collections/tasks',
-        icon: 'list-checks',
-        label: 'Tugas',
+      }),
+      navItem('/dashboard/collections/tasks', 'list-checks', 'dashboard.nav.items.tasks', {
         hiddenRoles: LEGAL_ADMIN_HIDDEN_ROLES,
-      },
-      {
-        href: '/dashboard/collections/activities',
-        icon: 'clock',
-        label: 'Catatan Waktu',
+      }),
+      navItem('/dashboard/collections/activities', 'clock', 'dashboard.nav.items.activities', {
         hiddenRoles: LEGAL_ADMIN_HIDDEN_ROLES,
-      },
-      {
-        href: '/dashboard/collections/invoices',
-        icon: 'receipt',
-        label: 'Tagihan',
+      }),
+      navItem('/dashboard/collections/invoices', 'receipt', 'dashboard.nav.items.invoices', {
         hiddenRoles: FINANCE_HIDDEN_ROLES,
         indent: true,
-      },
-      {
-        href: '/dashboard/collections/expenses',
-        icon: 'wallet',
-        label: 'Biaya',
+      }),
+      navItem('/dashboard/collections/expenses', 'wallet', 'dashboard.nav.items.expenses', {
         hiddenRoles: FINANCE_HIDDEN_ROLES,
         indent: true,
-      },
-      {
-        href: '/dashboard/collections/retainer-transactions',
-        icon: 'landmark',
-        label: 'Honorarium',
+      }),
+      navItem('/dashboard/collections/retainer-transactions', 'landmark', 'dashboard.nav.items.retainers', {
         hiddenRoles: FINANCE_HIDDEN_ROLES,
         indent: true,
-      },
+      }),
     ],
-  },
-  {
-    label: 'E-Commerce Katalog',
+  }),
+  navGroup('dashboard.nav.groups.ecommerce', {
     module: 'ecommerce-catalog',
-    roles: CATALOG_MENU_ROLES,
     items: [
-      { href: '/dashboard/collections/products', icon: 'package', label: 'Produk' },
-      { href: '/dashboard/collections/product-categories', icon: 'tags', label: 'Kategori Produk' },
-      { href: '/dashboard/collections/catalog-inquiries', icon: 'inbox', label: 'Pertanyaan Masuk' },
+      navItem('/dashboard/collections/products', 'package', 'dashboard.nav.items.products'),
+      navItem('/dashboard/collections/product-categories', 'tags', 'dashboard.nav.items.productCategories'),
+      navItem('/dashboard/collections/catalog-inquiries', 'inbox', 'dashboard.nav.items.inquiries'),
     ],
-  },
-  {
-    label: 'Platform',
+  }),
+  navGroup('dashboard.nav.groups.platform', {
     superadminOnly: true,
     items: [
-      {
-        href: '/dashboard/collections/tenants',
-        icon: 'settings',
-        label: 'Identitas Tenant',
-      },
-      {
-        href: '/dashboard/collections/templates',
-        icon: 'layout-template',
-        label: 'Template Situs',
-      },
-      {
-        href: '/dashboard/collections/themes',
-        icon: 'palette',
-        label: 'Tema',
-      },
-      {
-        href: '/dashboard/site-settings',
-        icon: 'settings',
-        label: 'Pengaturan Situs',
-      },
-      {
-        href: '/dashboard/platform/impersonation',
-        icon: 'user-cog',
-        label: 'Impersonasi Tenant',
-      },
+      navItem('/dashboard/collections/tenants', 'settings', 'dashboard.nav.items.tenants'),
+      navItem('/dashboard/collections/templates', 'layout-template', 'dashboard.nav.items.templates'),
+      navItem('/dashboard/collections/themes', 'palette', 'dashboard.nav.items.themes'),
+      navItem('/dashboard/site-settings', 'settings', 'dashboard.nav.items.siteSettings'),
+      navItem('/dashboard/platform/impersonation', 'user-cog', 'dashboard.nav.items.impersonation'),
     ],
-  },
-  {
-    label: 'Pengaturan',
+  }),
+  navGroup('dashboard.nav.groups.settings', {
     items: [
-      {
-        href: '/dashboard/collections/users',
-        icon: 'user-cog',
-        label: 'Pengguna',
+      navItem('/dashboard/collections/users', 'user-cog', 'dashboard.nav.items.users', {
         tenantManagerOnly: true,
-      },
+      }),
     ],
-  },
+  }),
 ]
 
 function roleAllowed(
@@ -432,6 +348,10 @@ function roleAllowed(
     !isTenantManager(user, tenantID, branchID)
   ) {
     return false
+  }
+
+  if (module && (MANAGED_SERVICE_MODULES as readonly string[]).includes(module)) {
+    if (!hasManagerServiceRoleForTenant(user, module, tenantID, branchID)) return false
   }
 
   if (item.roles) {
@@ -459,6 +379,7 @@ export function getVisibleNavGroups(
   userOrRole?: unknown,
   tenantID?: string | null,
   branchID?: string | null,
+  locale?: LocaleLike,
 ): NavGroup[] {
   const modules = Array.isArray(enabledModules)
     ? enabledModules.map(String)
@@ -482,16 +403,24 @@ export function getVisibleNavGroups(
       return roleAllowed(user, item, itemModule, tenantID, branchID)
     })
     return items.length > 0 ? [{ ...group, items }] : []
-  })
+  }).map((group) => ({
+    ...group,
+    label: translate(locale, group.labelKey),
+    items: group.items.map((item) => ({ ...item, label: translate(locale, item.labelKey) })),
+  }))
 }
 
-export function pageTitleFromPath(pathname: string, groups: NavGroup[] = NAV_GROUPS): string {
-  if (pathname === '/dashboard') return 'Ikhtisar'
+export function pageTitleFromPath(
+  pathname: string,
+  groups: NavGroup[] = NAV_GROUPS,
+  locale?: LocaleLike,
+): string {
+  if (pathname === '/dashboard') return translate(locale, 'dashboard.nav.pageTitle.overview')
   for (const group of groups) {
     const match = group.items.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-    if (match) return match.label
+    if (match) return translate(locale, match.labelKey)
   }
-  return 'Ruang Kerja'
+  return translate(locale, 'dashboard.nav.pageTitle.workspace')
 }
 
 export function isNavActive(pathname: string, href: string): boolean {

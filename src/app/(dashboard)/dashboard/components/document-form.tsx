@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -108,9 +110,9 @@ function toInputValue(field: FormFieldView, source: Record<string, unknown>): an
   return value === null || value === undefined ? '' : value
 }
 
-function displaySystemValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—'
-  if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak'
+function displaySystemValue(value: unknown, locale: ReturnType<typeof useAppLocale>): string {
+  if (value === null || value === undefined || value === '') return translate(locale, 'common.empty')
+  if (typeof value === 'boolean') return translate(locale, value ? 'common.yes' : 'common.no')
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>
     if (typeof record.id === 'string') return record.id
@@ -152,6 +154,7 @@ export function DocumentForm({
   tenantAccessOptions?: TenantAccessFieldOptions
 }) {
   const router = useRouter()
+  const locale = useAppLocale()
   const { notify } = useToast()
   const [values, setValues] = useState<Record<string, any>>(() =>
     Object.fromEntries(fields.map((field) => [field.name, toInputValue(field, initialValues)])),
@@ -188,7 +191,7 @@ export function DocumentForm({
     }
 
     setDirty(false)
-    notify(result.message ?? 'Data tersimpan.')
+    notify(result.message ?? translate(locale, 'common.saved'))
     router.push(redirectHref ?? (result.id ? `${listHref}/${result.id}` : listHref))
     router.refresh()
   }
@@ -199,23 +202,25 @@ export function DocumentForm({
         <div>
           <Link className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground" href={listHref}>
             <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-            Kembali ke daftar
+            {translate(locale, 'dashboard.detail.backToList')}
           </Link>
           <h2 className="mt-2 text-2xl font-semibold tracking-tight">
-            {id ? `Ubah ${singular}` : `Tambah ${singular} Baru`}
+            {translate(locale, id ? 'dashboard.form.editTitle' : 'dashboard.form.createTitle', {
+              name: singular,
+            })}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Isi data di bawah ini. Kolom bertanda * wajib diisi.
+            {translate(locale, 'dashboard.form.required')}
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <DashboardLocaleSwitcher />
           <Link className={cn('inline-flex h-10 items-center rounded-md border border-input px-4 text-sm font-medium hover:bg-muted')} href={listHref}>
-            Batal
+            {translate(locale, 'common.cancel')}
           </Link>
           <Button disabled={saving} type="submit">
             {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Save aria-hidden="true" className="h-4 w-4" />}
-            {saving ? 'Menyimpan…' : 'Simpan'}
+            {translate(locale, saving ? 'dashboard.form.saving' : 'common.save')}
           </Button>
         </div>
       </section>
@@ -223,14 +228,15 @@ export function DocumentForm({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
           <CardHeader>
-            <CardTitle>Data utama</CardTitle>
-            <CardDescription>Semua input koleksi ini dikelola langsung dari dashboard layanan.</CardDescription>
+            <CardTitle>{translate(locale, 'dashboard.detail.recordInfo')}</CardTitle>
+            <CardDescription>{translate(locale, 'dashboard.detail.description')}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-5 sm:grid-cols-2">
             {editable.map((field) => (
               <FieldControl
                 field={field}
                 key={field.name}
+                locale={locale}
                 onChange={(value) => setValue(field.name, value)}
                 options={relationOptions[field.relationTo ?? ''] ?? []}
                 tenantAccessOptions={
@@ -246,15 +252,15 @@ export function DocumentForm({
           <div className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Informasi sistem</CardTitle>
-                <CardDescription>Diisi otomatis oleh aplikasi.</CardDescription>
+                <CardTitle className="text-base">{translate(locale, 'dashboard.detail.recordInfo')}</CardTitle>
+                <CardDescription>{translate(locale, 'dashboard.detail.description')}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 {systemFields.map((field) => (
                   <div className="flex items-start justify-between gap-3 border-b border-border pb-2 last:border-0 last:pb-0" key={field.name}>
                     <span className="text-xs text-muted-foreground">{field.label}</span>
                     <span className="max-w-[60%] break-words text-right text-xs font-medium">
-                      {displaySystemValue(initialValues[field.name])}
+                      {displaySystemValue(initialValues[field.name], locale)}
                     </span>
                   </div>
                 ))}
@@ -271,15 +277,17 @@ function MultiSelect({
   field,
   options,
   selected,
+  locale,
   onChange,
 }: {
   field: FormFieldView
   options: Option[]
   selected: string[]
+  locale: ReturnType<typeof useAppLocale>
   onChange: (value: string[]) => void
 }) {
   const choices = field.options?.length
-    ? field.options.map((option) => ({ value: option, label: fieldLabel(option) || option }))
+    ? field.options.map((option) => ({ value: option, label: fieldLabel(option, locale) || option }))
     : options
 
   return (
@@ -287,7 +295,7 @@ function MultiSelect({
       <FieldLabel field={field} />
       <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto rounded-lg border border-input bg-white p-3">
         {choices.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Tidak ada pilihan yang dapat diakses.</p>
+          <p className="text-xs text-muted-foreground">{translate(locale, 'dashboard.collection.noItems')}</p>
         ) : (
           choices.map((option) => {
             const active = selected.includes(option.value)
@@ -323,12 +331,14 @@ function MultiSelect({
 function FieldControl({
   field,
   value,
+  locale,
   onChange,
   options,
   tenantAccessOptions,
 }: {
   field: FormFieldView
   value: any
+  locale: ReturnType<typeof useAppLocale>
   onChange: (value: any) => void
   options: Option[]
   tenantAccessOptions?: TenantAccessFieldOptions
@@ -382,6 +392,7 @@ function FieldControl({
       return (
         <MultiSelect
           field={field}
+          locale={locale}
           onChange={onChange}
           options={options}
           selected={Array.isArray(value) ? value.map(String) : []}
@@ -397,7 +408,7 @@ function FieldControl({
           onChange={(event) => onChange(event.target.value)}
           value={relationshipId(value)}
         >
-          <option value="">— Pilih —</option>
+          <option value="">{translate(locale, 'dashboard.access.selectPlaceholder')}</option>
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -419,10 +430,10 @@ function FieldControl({
           onChange={(event) => onChange(event.target.value)}
           value={String(value ?? '')}
         >
-          {!field.required && <option value="">— Pilih —</option>}
+          {!field.required && <option value="">{translate(locale, 'dashboard.access.selectPlaceholder')}</option>}
           {(field.options ?? []).map((option) => (
             <option key={option} value={option}>
-              {fieldLabel(option) || option}
+              {fieldLabel(option, locale) || option}
             </option>
           ))}
         </select>
@@ -447,11 +458,14 @@ function FieldControl({
           value={String(value ?? '')}
         />
         <p className="text-xs text-muted-foreground">
-          {field.type === 'richText'
-            ? 'Isi artikel dalam struktur JSON Lexical. Kosongkan untuk tidak mengubah.'
-            : field.type === 'point'
-              ? 'Format: [longitude, latitude]. Kosongkan untuk tidak mengubah.'
-              : 'Masukkan JSON yang valid. Kosongkan untuk tidak mengubah.'}
+          {translate(
+            locale,
+            field.type === 'richText'
+              ? 'dashboard.form.descriptionLexical'
+              : field.type === 'point'
+                ? 'dashboard.form.descriptionPoint'
+                : 'dashboard.form.descriptionJson',
+          )}
           {field.description ? ` ${field.description}` : ''}
         </p>
       </div>
@@ -471,7 +485,9 @@ function FieldControl({
         />
         {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
         {field.type === 'textMany' && (
-          <p className="text-xs text-muted-foreground">Pisahkan beberapa nilai dengan koma.</p>
+          <p className="text-xs text-muted-foreground">
+            {translate(locale, 'dashboard.form.textManyHint')}
+          </p>
         )}
       </div>
     )

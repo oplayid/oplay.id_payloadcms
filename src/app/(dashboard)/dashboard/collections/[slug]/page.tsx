@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 
+import { getMessages } from '@/i18n/messages'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { fieldLabel, relationLabel } from '@/lib/legal/dashboard'
 import { formatDateID, formatIDR, statusLabel } from '@/lib/legal/formatters'
@@ -10,7 +11,7 @@ import {
   canCreate,
   canDelete,
   canEdit,
-  COLLECTION_META,
+  getLocalizedCollectionMeta,
   getUnifiedDashboardContext,
   isSlugVisible,
   resolveSlug,
@@ -28,30 +29,31 @@ function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '')
 }
 
-function badgeValue(name: string, value: unknown): string {
+function badgeValue(name: string, value: unknown, locale: string | null | undefined): string {
   const text = String(value ?? '')
   if (['status', 'approvalStatus', 'billingStatus', 'eventType', 'priority'].includes(name)) {
-    return statusLabel(text)
+    return statusLabel(text, locale)
   }
-  return fieldLabel(text)
+  return fieldLabel(text, locale)
 }
 
-function cellValue(column: ColumnMeta, doc: Record<string, any>): string {
+function cellValue(column: ColumnMeta, doc: Record<string, any>, locale: string | null | undefined): string {
   const value = doc?.[column.name]
+  const empty = getMessages(locale).common.empty
 
   switch (column.kind) {
     case 'relation':
-      return relationLabel(value)
+      return relationLabel(value, locale)
     case 'badge':
-      return badgeValue(column.name, value)
+      return badgeValue(column.name, value, locale)
     case 'money':
-      return value === null || value === undefined ? '—' : formatIDR(value)
+      return value === null || value === undefined ? empty : formatIDR(value, locale)
     case 'date':
-      return formatDateID(value)
+      return formatDateID(value, locale)
     case 'bool':
-      return value ? 'Ya' : 'Tidak'
+      return value ? getMessages(locale).common.yes : getMessages(locale).common.no
     default:
-      return value === null || value === undefined || value === '' ? '—' : String(value)
+      return value === null || value === undefined || value === '' ? empty : String(value)
   }
 }
 
@@ -63,7 +65,7 @@ export default async function CollectionListPage({ params, searchParams }: Props
   const user = await requireInternalUser()
   const { payload, context, enabledModules, tenant } = await getUnifiedDashboardContext(user)
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) notFound()
-  const meta = COLLECTION_META[slug]
+  const meta = getLocalizedCollectionMeta(slug, context.locale)
   const query = await searchParams
 
   const search = first(query.search).trim()
@@ -133,7 +135,7 @@ export default async function CollectionListPage({ params, searchParams }: Props
     const raw: Record<string, string> = {}
     for (const column of meta.columns) {
       const value = doc?.[column.name]
-      cells[column.name] = cellValue(column, doc)
+      cells[column.name] = cellValue(column, doc, context.locale)
       raw[column.name] = value === null || value === undefined ? '' : String(value)
     }
     if (columnTitle(meta.titleField, doc) && meta.titleField !== meta.columns[0]?.name) {
@@ -145,7 +147,14 @@ export default async function CollectionListPage({ params, searchParams }: Props
       href: `/dashboard/collections/${slug}/${doc.id}`,
       id: String(doc.id),
       label: columnTitle(meta.titleField, doc) ?? String(doc.id),
-      previewHref: slug === 'pages' ? buildPreviewURL({ ...previewBase, pagePath: getPublicPagePath(doc) }) : undefined,
+      previewHref:
+        slug === 'pages'
+          ? buildPreviewURL({
+              ...previewBase,
+              pagePath: getPublicPagePath(doc),
+              branch: doc.branch,
+            })
+          : undefined,
       raw,
     }
   })
@@ -169,8 +178,8 @@ export default async function CollectionListPage({ params, searchParams }: Props
               meta.filter!.name === 'status' ||
               meta.filter!.name === 'approvalStatus' ||
               meta.filter!.name === 'billingStatus'
-                ? statusLabel(option)
-                : fieldLabel(option),
+                ? statusLabel(option, context.locale)
+                : fieldLabel(option, context.locale),
             ]),
           )
         : undefined}

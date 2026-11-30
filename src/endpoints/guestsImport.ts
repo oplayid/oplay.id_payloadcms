@@ -1,7 +1,11 @@
 import { APIError, type PayloadRequest, type Where } from 'payload'
 import type { User } from '@/payload-types'
 import { userHasTenantAccess } from '@/access'
-import { getRequestBranchID, getUserServiceGrants } from '@/access/legal/roles'
+import {
+  getRequestBranchID,
+  getUserServiceGrants,
+  isManagerServiceGrant,
+} from '@/access/legal/roles'
 import { emitServiceEvent } from '@/platform/events'
 import { withTransaction } from '@/lib/webbuilder/transactions'
 import {
@@ -172,19 +176,20 @@ export async function guestImportEndpoint(req: PayloadRequest): Promise<Response
   }
 
   const grants = getUserServiceGrants(req.user, 'web-builder', tenantID)
-  const isEditor = (grant: { role?: unknown }) => grant.role === 'editor'
   const branchID = getRequestBranchID(req)
   const canImport =
-    grants.some((grant) => isEditor(grant) && grant.scope === 'tenant') ||
+    grants.some((grant) => isManagerServiceGrant(grant) && grant.scope === 'tenant') ||
     Boolean(
       branchID &&
         grants.some(
           (grant) =>
-            isEditor(grant) && grant.scope === 'branch' && grant.branchID === String(branchID),
+            isManagerServiceGrant(grant) &&
+            grant.scope === 'branch' &&
+            grant.branchID === String(branchID),
         ),
     )
   if (!canImport) {
-    throw new APIError('Impor tamu hanya untuk editor Web Builder.', 403)
+    throw new APIError('Impor tamu hanya untuk pengelola Web Builder.', 403)
   }
 
   if (!dryRun && !allowImportWrite(req.user as unknown as User)) {

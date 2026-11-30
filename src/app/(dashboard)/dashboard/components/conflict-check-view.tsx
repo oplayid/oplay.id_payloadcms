@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { statusLabel } from '@/lib/legal/formatters'
 
 type Match = Record<string, any>
@@ -24,13 +26,13 @@ function asMatches(value: unknown): Match[] {
   )
 }
 
-function matchTitle(match: Match, index: number): string {
+function matchTitle(match: Match, index: number, locale: ReturnType<typeof useAppLocale>): string {
   const matter = match.matter && typeof match.matter === 'object'
     ? (match.matter as Match)
     : match
 
   return text(matter.title ?? matter.matterNumber ?? match.reason ?? match.value)
-    || `Perkara ${index + 1}`
+    || translate(locale, 'dashboard.conflict.matterFallback', { number: index + 1 })
 }
 
 function matchDetail(match: Match): string {
@@ -48,6 +50,7 @@ function matchDetail(match: Match): string {
 }
 
 export function ConflictCheckView() {
+  const locale = useAppLocale()
   const [query, setQuery] = useState('')
   const [matches, setMatches] = useState<Match[]>([])
   const [error, setError] = useState('')
@@ -79,12 +82,12 @@ export function ConflictCheckView() {
       })
 
       if (response.status === 401 || response.status === 403) {
-        setError('Sesi Anda tidak berlaku. Silakan masuk kembali.')
+        setError(translate(locale, 'dashboard.conflict.sessionExpired'))
         return
       }
 
       if (!response.ok) {
-        throw new Error('Pemeriksaan gagal. Silakan coba lagi.')
+        throw new Error(translate(locale, 'dashboard.conflict.failed'))
       }
 
       const data = await response.json().catch(() => ({}))
@@ -98,7 +101,7 @@ export function ConflictCheckView() {
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : 'Pemeriksaan gagal. Silakan coba lagi.',
+          : translate(locale, 'dashboard.conflict.failed'),
       )
     } finally {
       setIsLoading(false)
@@ -108,10 +111,14 @@ export function ConflictCheckView() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <section>
-        <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Ringkasan</p>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Cek Benturan Kepentingan</h2>
+        <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+          {translate(locale, 'dashboard.nav.groups.summary')}
+        </p>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight">
+          {translate(locale, 'dashboard.conflict.title')}
+        </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Cari nama klien atau pihak lawan untuk melihat perkara yang terkait sebelum membuka perkara baru.
+          {translate(locale, 'dashboard.conflict.subtitle')}
         </p>
       </section>
 
@@ -119,20 +126,20 @@ export function ConflictCheckView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" />
-            Pencarian pihak
+            {translate(locale, 'dashboard.conflict.partySearchTitle')}
           </CardTitle>
           <CardDescription>
-            Sistem akan mencocokkan nama dengan data klien dan pihak lawan pada perkara.
+            {translate(locale, 'dashboard.conflict.subtitle')}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div className="space-y-2">
-              <Label htmlFor="party-name">Nama pihak</Label>
+              <Label htmlFor="party-name">{translate(locale, 'dashboard.conflict.clientName')}</Label>
               <Input
                 id="party-name"
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Contoh: PT Maju Jaya"
+                placeholder={translate(locale, 'dashboard.conflict.clientPlaceholder')}
                 value={query}
               />
             </div>
@@ -143,7 +150,7 @@ export function ConflictCheckView() {
             )}
             <Button disabled={isLoading || !query.trim()} type="submit">
               <Search aria-hidden="true" className="h-4 w-4" />
-              {isLoading ? 'Memeriksa…' : 'Periksa'}
+              {translate(locale, isLoading ? 'dashboard.conflict.checking' : 'dashboard.conflict.check')}
             </Button>
           </form>
         </CardContent>
@@ -152,18 +159,18 @@ export function ConflictCheckView() {
       {hasSearched && (
         <Card>
           <CardHeader>
-            <CardTitle>Hasil pencarian</CardTitle>
+            <CardTitle>{translate(locale, 'dashboard.conflict.resultTitle')}</CardTitle>
             <CardDescription>
               {matches.length === 0
-                ? 'Tidak ditemukan perkara yang cocok.'
-                : `${matches.length} perkara atau pihak yang cocok ditemukan.`}
+                ? translate(locale, 'dashboard.conflict.noMatch')
+                : translate(locale, 'dashboard.conflict.found', { count: matches.length })}
             </CardDescription>
           </CardHeader>
           <CardContent>
             {matches.length === 0 ? (
               <div className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                Tidak ada benturan kepentingan pada pencarian ini.
+                {translate(locale, 'dashboard.conflict.noMatch')}
               </div>
             ) : (
               <ul className="divide-y divide-border">
@@ -174,12 +181,12 @@ export function ConflictCheckView() {
                   const detail = matchDetail(match)
 
                   return (
-                    <li className="py-3 first:pt-0 last:pb-0" key={`${matchTitle(match, index)}-${index}`}>
+                    <li className="py-3 first:pt-0 last:pb-0" key={`${matchTitle(match, index, locale)}-${index}`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-medium">{matchTitle(match, index)}</p>
+                        <p className="font-medium">{matchTitle(match, index, locale)}</p>
                         {matter.status && (
                           <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-                            {statusLabel(text(matter.status))}
+                            {statusLabel(text(matter.status), locale)}
                           </span>
                         )}
                       </div>
@@ -189,7 +196,8 @@ export function ConflictCheckView() {
                           className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                           href={`/dashboard/collections/matters/${matter.id}`}
                         >
-                          Lihat perkara <ArrowRight aria-hidden="true" className="h-3 w-3" />
+                          {translate(locale, 'dashboard.conflict.viewMatter')}{' '}
+                          <ArrowRight aria-hidden="true" className="h-3 w-3" />
                         </Link>
                       )}
                     </li>

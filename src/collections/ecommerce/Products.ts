@@ -1,4 +1,6 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
+import { localizedLabel, translate } from '@/i18n/messages'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { APIError, type CollectionConfig } from 'payload'
 import { catalogEditorAccess } from '@/access'
 import { branchField } from '@/collections/shared/branchField'
@@ -7,14 +9,14 @@ import { emitServiceEvent } from '@/platform/events'
 export const Products: CollectionConfig = {
   slug: 'products',
   labels: {
-    singular: 'Produk',
-    plural: 'Produk',
+    singular: localizedLabel('ecommerce.dashboard.collections.products.singular'),
+    plural: localizedLabel('ecommerce.dashboard.collections.products.label'),
   },
   admin: {
     group: adminGroupLabel('ecommerce'),
     useAsTitle: 'name',
     defaultColumns: ['name', 'category', 'price', 'stockStatus', 'isFeatured', 'tenant'],
-    description: 'Katalog produk UMKM (harga, varian, stok, tautan WhatsApp).',
+    description: localizedLabel('admin.collections.products.description'),
   },
   access: {
     // Publik hanya boleh melihat produk yang sengaja ditandai; blok katalog
@@ -33,7 +35,7 @@ export const Products: CollectionConfig = {
         const name =
           typeof next.name === 'string' ? next.name.trim() : typeof original.name === 'string' ? original.name : ''
         if (!name) {
-          throw new APIError('Nama produk wajib diisi.', 400)
+          throw new APIError(translate(req?.locale, 'errors.productNameRequired'), 400)
         }
         next.name = name
         if (typeof next.slug !== 'string' || !next.slug.trim()) {
@@ -57,7 +59,7 @@ export const Products: CollectionConfig = {
             ? (tenantRef as { id?: string }).id
             : (tenantRef as string | undefined)
         if (!tenantID) {
-          throw new APIError('Tenant wajib dipilih untuk produk.', 400)
+          throw new APIError(translate(req?.locale, 'errors.productTenantRequired'), 400)
         }
         return next
       },
@@ -90,36 +92,36 @@ export const Products: CollectionConfig = {
       name: 'name',
       type: 'text',
       required: true,
-      label: 'Nama Produk',
+      label: localizedFieldLabel('name'),
     },
     {
       name: 'slug',
       type: 'text',
       required: true,
       index: true,
-      label: 'Slug',
+      label: localizedFieldLabel('slug'),
     },
     {
       name: 'sku',
       type: 'text',
-      label: 'SKU',
+      label: localizedFieldLabel('sku'),
     },
     {
       name: 'category',
       type: 'relationship',
       relationTo: 'product-categories',
-      label: 'Kategori',
+      label: localizedFieldLabel('category'),
     },
     {
       name: 'price',
       type: 'number',
-      label: 'Harga',
+      label: localizedFieldLabel('price'),
       min: 0,
     },
     {
       name: 'discountPrice',
       type: 'number',
-      label: 'Harga Diskon',
+      label: localizedFieldLabel('salePrice'),
       min: 0,
     },
     {
@@ -127,33 +129,33 @@ export const Products: CollectionConfig = {
       type: 'upload',
       relationTo: 'media',
       hasMany: true,
-      label: 'Gambar',
+      label: localizedFieldLabel('image'),
     },
     {
       name: 'description',
       type: 'textarea',
-      label: 'Deskripsi',
+      label: localizedFieldLabel('description'),
     },
     {
       name: 'variants',
       type: 'array',
-      label: 'Varian',
+      label: localizedFieldLabel('variants'),
       fields: [
         {
           name: 'name',
           type: 'text',
           required: true,
-          label: 'Nama Varian',
+          label: localizedFieldLabel('variantName'),
         },
         {
           name: 'value',
           type: 'text',
-          label: 'Nilai (opsional)',
+          label: localizedFieldLabel('variantValue'),
         },
         {
           name: 'priceDelta',
           type: 'number',
-          label: 'Selisih Harga',
+          label: localizedFieldLabel('priceDelta'),
           defaultValue: 0,
         },
       ],
@@ -163,34 +165,33 @@ export const Products: CollectionConfig = {
       type: 'select',
       defaultValue: 'in-stock',
       required: true,
-      label: 'Status Stok',
-      options: [
-        { label: 'Tersedia', value: 'in-stock' },
-        { label: 'Pre-order', value: 'pre-order' },
-        { label: 'Habis', value: 'out-of-stock' },
-      ],
+      label: localizedLabel('ecommerce.dashboard.filters.stockStatus'),
+      options: ['in-stock', 'pre-order', 'out-of-stock'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     {
       name: 'whatsappNumber',
       type: 'text',
-      label: 'Nomor WhatsApp (pesan)',
+      label: localizedFieldLabel('whatsappNumber'),
       admin: {
-        description: 'Contoh: 62812xxxxxxx (tanpa +). Dipakai tombol pesan di website.',
+        description: localizedLabel('admin.fields.whatsappNumber.description'),
       },
     },
     {
       name: 'isFeatured',
       type: 'checkbox',
       defaultValue: false,
-      label: 'Tampilkan sebagai unggulan',
+      label: localizedFieldLabel('isFeatured'),
     },
     {
       name: 'showOnWebsite',
       type: 'checkbox',
       defaultValue: false,
-      label: 'Tampilkan di website publik',
+      label: localizedFieldLabel('showOnWebsite'),
       admin: {
-        description: 'Blok katalog publik hanya menampilkan produk yang ditandai ini.',
+        description: localizedLabel('admin.fields.showOnWebsite.description'),
       },
     },
     branchField,

@@ -24,6 +24,10 @@ export type AuditAction =
   | 'legal.task.changed'
   | 'legal.expense.changed'
   | 'legal.retainer.changed'
+  | 'legal.portal-grant.changed'
+  | 'legal.portal-grant.issued'
+  | 'legal.portal-grant.revoked'
+  | 'legal.portal-grant.exchanged'
 
 const REDACTED = '[REDACTED]'
 const SENSITIVE_KEY_PARTS = [

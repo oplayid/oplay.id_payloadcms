@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { Payload } from 'payload'
 import type { Tenant } from '@/payload-types'
 
+import { getOIDCClientID } from '@/lib/ssoConfig'
 import { syncMembershipsToUser } from './membershipMirror'
 
 const EMAIL_ENV = 'BOOTSTRAP_SUPERADMIN_EMAIL'
@@ -53,7 +54,7 @@ async function writeMarker(
 
 /**
  * Menjaga keanggotaan `owner` tenant platform memakai jalur kanonik yang sama
- * dengan `pnpm assign:paas-owner` (tenant-memberships -> users.tenants[]).
+ * dengan `pnpm assign:saas-owner` (tenant-memberships -> users.tenants[]).
  */
 async function ensurePlatformOwner(
   payload: Payload,
@@ -185,7 +186,7 @@ export async function bootstrapFirstSuperadmin(
       }
 
       const localPassword = process.env[PASSWORD_ENV]?.trim()
-      const hasSSO = Boolean(process.env.OIDC_CLIENT_ID?.trim())
+      const hasSSO = Boolean(getOIDCClientID())
 
       if (!localPassword && !hasSSO) {
         console.warn(

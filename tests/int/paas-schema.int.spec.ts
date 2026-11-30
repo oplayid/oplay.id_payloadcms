@@ -88,7 +88,7 @@ function fieldReadAccess(field: NamedField | undefined): ((args: { req: unknown 
     : null
 }
 
-describe('PaaS schema helpers', () => {
+describe('SaaS schema helpers', () => {
   it('membatasi scope tenant untuk superadmin tanpa keanggotaan eksplisit', () => {
     expect(userHasTenantAccess(superadmin as never, TENANT)).toBe(false)
     expect(tenantContentScopeForUser(superadmin as never)).toBe(false)
@@ -245,9 +245,11 @@ describe('PaaS schema helpers', () => {
     const ownerRow = rows.find((row) => row.tenantRole === 'owner')
     const memberRow = rows.find((row) => row.tenantRole === 'member')
     expect(ownerRow?.legalServiceRole).toBe('none')
-    expect(ownerRow?.webServiceRole).toBe('none')
     expect(memberRow?.legalServiceRole).toBe('pengacara_publik')
-    expect(memberRow?.webServiceRole).toBe('editor')
+    // Grant Web lama tidak lagi ditulis ke proyeksi `users.tenants[]`.
+    expect(ownerRow).not.toHaveProperty('webServiceRole')
+    expect(memberRow).not.toHaveProperty('webServiceRole')
+    expect(memberRow).not.toHaveProperty('catalogServiceRole')
   })
 
   it('menyuntik keanggotaan impersonasi dan membatasi scopes layanan', async () => {
@@ -305,13 +307,15 @@ describe('PaaS schema helpers', () => {
       id: TENANT,
       status: 'active',
       enabledModules: ['web-builder'],
+      customDomains: [{ domain: 'klien.example.test', verified: true }],
     }
-    const makeReq = (doc: unknown) =>
+    const makeReq = (doc: unknown, host: string | null = 'klien.example.test') =>
       ({
         user: null,
         context: {},
-        headers: new Headers({ 'payload-tenant': TENANT }),
+        headers: new Headers(host ? { host } : {}),
         payload: {
+          find: async () => ({ docs: [doc] }),
           findByID: async () => doc,
         },
       }) as never
@@ -330,6 +334,8 @@ describe('PaaS schema helpers', () => {
       ],
     })
     expect(await publicWebReadWhere(req, 'guests')).toBe(false)
+    // Acara undangan memuat data tamu/rekening; hanya lewat kunci undangan.
+    expect(await publicWebReadWhere(req, 'events')).toBe(false)
     expect(await publicWebReadWhere(req, 'matters')).toBe(false)
 
     expect(
@@ -338,6 +344,29 @@ describe('PaaS schema helpers', () => {
         'pages',
       ),
     ).toBe(false)
+
+    // Header `payload-tenant` tidak boleh memilih tenant untuk pembaca anonim.
+    const headerOnlyReq = {
+      user: null,
+      context: {},
+      headers: new Headers({ 'payload-tenant': TENANT }),
+      payload: {
+        find: async () => ({ docs: [] }),
+        findByID: async () => tenant,
+      },
+    } as never
+    expect(await publicWebReadWhere(headerOnlyReq, 'pages')).toBe(false)
+
+    const spoofedReq = {
+      user: null,
+      context: {},
+      headers: new Headers({
+        host: 'klien.example.test',
+        'payload-tenant': 'tenant-lain',
+      }),
+      payload: { find: async () => ({ docs: [tenant] }) },
+    } as never
+    expect(await publicWebReadWhere(spoofedReq, 'pages')).toEqual(expected)
   })
 
   it('menyembunyikan data pribadi anggota dari pembaca anonim', async () => {
@@ -354,19 +383,51 @@ describe('PaaS schema helpers', () => {
 
   it('membatasi REST publik untuk produk dan cabang yang tidak ditampilkan', async () => {
     const publicWhere = { showOnWebsite: { equals: true } }
-    const readWhere = async (config: typeof Products | typeof Branches, user: unknown) => {
+    const makeReq = (user: unknown) =>
+      ({
+        user,
+        context: {},
+        headers: new Headers({ host: 'klien.example.test' }),
+        payload: {
+          find: async () => ({
+            docs: [
+              {
+                id: TENANT,
+                status: 'active',
+                enabledModules: ['web-builder'],
+                customDomains: [{ domain: 'klien.example.test', verified: true }],
+              },
+            ],
+          }),
+        },
+      }) as never
+    const readWhere = async (config: typeof Products | typeof Branches, req: never) => {
       const read = (config.access as { read?: unknown })?.read
       expect(typeof read).toBe('function')
-      return (read as (args: { req: { user: unknown } }) => unknown)({ req: { user } })
+      return (read as (args: { req: never }) => unknown)({ req })
     }
 
-    expect(await readWhere(Products, null)).toEqual(publicWhere)
-    expect(await readWhere(Branches, null)).toEqual(publicWhere)
-    expect(await readWhere(Products, { id: 'user-a' })).toBe(true)
-    expect(await readWhere(Branches, { id: 'user-a' })).toBe(true)
+    expect(await readWhere(Products, makeReq(null))).toEqual(publicWhere)
+    expect(await readWhere(Branches, makeReq(null))).toEqual({
+      and: [{ tenant: { equals: TENANT } }, publicWhere],
+    })
+    // Tanpa Host yang dikenal, cabang anonim ditolak.
+    expect(
+      await readWhere(
+        Branches,
+        {
+          user: null,
+          context: {},
+          headers: new Headers({ 'payload-tenant': TENANT }),
+          payload: { find: async () => ({ docs: [] }) },
+        } as never,
+      ),
+    ).toBe(false)
+    expect(await readWhere(Products, makeReq({ id: 'user-a' }))).toBe(true)
+    expect(await readWhere(Branches, makeReq({ id: 'user-a' }))).toBe(true)
   })
 
-  it('mengklasifikasikan tenant PaaS white-label dan dogfooding', () => {
+  it('mengklasifikasikan tenant SaaS white-label dan dogfooding', () => {
     expect(TENANT_CATEGORIES.map((entry) => entry.value)).toEqual([
       'platform',
       'law-firm',

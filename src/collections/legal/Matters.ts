@@ -1,6 +1,14 @@
-import { APIError, type CollectionConfig, type FieldAccess, type PayloadRequest } from 'payload'
+import {
+  APIError,
+  type CollectionAfterChangeHook,
+  type CollectionAfterDeleteHook,
+  type CollectionConfig,
+  type FieldAccess,
+  type PayloadRequest,
+} from 'payload'
 
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import {
   matterAdminAccess,
   matterClientFieldAccess,
@@ -15,6 +23,7 @@ import { isClient, isRequestLegalAssignment } from '@/access/legal/roles'
 import { conflictCheckEndpoint } from '@/endpoints/legal/conflictCheck'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import { generateMatterNumber } from '@/hooks/legal/generateMatterNumber'
+import { revokePortalGrantsForMatter } from '@/lib/legal/portalGrants'
 import {
   legalClientFilterOptions,
   legalScopedFilterOptions,
@@ -79,6 +88,22 @@ const restrictAdministrativeMatterUpdate: any = async ({ data, req, operation }:
   return data
 }
 
+/**
+ * Pengarsipan memutus akses dua lapis: query klien menyaring status archived
+ * dan hook ini mencabut grant yang sudah diterbitkan. Membuka lagi perkara
+ * tidak otomatis mengaktifkan grant lama.
+ */
+const revokeGrantsWhenArchived: CollectionAfterChangeHook = async ({ doc, req, context }) => {
+  if (context?.skipPortalGrantRevoke === true) return
+  if ((doc as Record<string, unknown>).status !== 'archived') return
+  await revokePortalGrantsForMatter(req.payload, String((doc as { id?: unknown }).id), req)
+}
+
+const revokeGrantsOnDelete: CollectionAfterDeleteHook = async ({ doc, req, context }) => {
+  if (context?.skipPortalGrantRevoke === true) return
+  await revokePortalGrantsForMatter(req.payload, String((doc as { id?: unknown }).id), req)
+}
+
 export const Matters: CollectionConfig = {
   slug: 'matters',
   admin: {
@@ -106,6 +131,7 @@ export const Matters: CollectionConfig = {
           // Tidak ada runtime Next dalam proses ini.
         }
       },
+      revokeGrantsWhenArchived,
       catatPerubahanLegal('legal.matter.changed'),
     ],
     afterDelete: [
@@ -118,6 +144,7 @@ export const Matters: CollectionConfig = {
           // Tidak ada runtime Next dalam proses ini.
         }
       },
+      revokeGrantsOnDelete,
       catatPenghapusanLegal('legal.matter.changed'),
     ],
   },
@@ -137,7 +164,10 @@ export const Matters: CollectionConfig = {
     {
       name: 'matterType',
       type: 'select',
-      options: ['litigation', 'non_litigation', 'pro_bono'],
+      options: ['litigation', 'non_litigation', 'pro_bono'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     {
       name: 'practiceArea',
@@ -150,12 +180,14 @@ export const Matters: CollectionConfig = {
         'haki',
         'ketenagakerjaan',
         'keluarga',
-      ],
+      ].map((value) => ({ value, label: localizedFieldLabel(value) })),
     },
     {
       name: 'status',
       type: 'select',
-      options: ['conflict_check', 'open', 'on_hold', 'closed_won', 'closed_lost', 'archived'],
+      options: ['conflict_check', 'open', 'on_hold', 'closed_won', 'closed_lost', 'archived'].map(
+        (value) => ({ value, label: localizedFieldLabel(value) }),
+      ),
       defaultValue: 'conflict_check',
     },
     {
@@ -189,7 +221,10 @@ export const Matters: CollectionConfig = {
     {
       name: 'billingMethod',
       type: 'select',
-      options: ['hourly', 'flat_fee', 'retainer', 'pro_bono'],
+      options: ['hourly', 'flat_fee', 'retainer', 'pro_bono'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
     },
     {
       name: 'retainerBalance',
@@ -218,7 +253,7 @@ export const Matters: CollectionConfig = {
             'kesimpulan',
             'putusan',
             'banding_kasasi',
-          ],
+          ].map((value) => ({ value, label: localizedFieldLabel(value) })),
         },
       ],
     },

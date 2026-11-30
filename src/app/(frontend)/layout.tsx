@@ -35,11 +35,13 @@ type Props = {
 }
 
 export default async function RootLayout({ children }: Props) {
-  const [theme, headersList, { branding }] = await Promise.all([
-    getThemeData(),
+  const [headersList, { branding, resolved }] = await Promise.all([
     headers(),
     getRequestBranding(),
   ])
+  // Template warna mengikuti tema tenant yang ter-resolve dari Host, bukan
+  // selalu tema root/platform.
+  const theme = await getThemeData(resolved?.tenant?.themePreset)
   const locale = headersList.get('x-locale') === 'en' ? 'en' : 'id'
 
   const colors = (theme as { colors?: Record<string, string> })?.colors || {}

@@ -38,6 +38,7 @@ export const Pages: CollectionConfig = {
           pagePath: extractPagePath((data || {}) as Page),
           locale: locale?.code === 'en' ? 'en' : 'id',
           origin: getServerURL(),
+          branch: (data as Page | undefined)?.branch,
         })
       },
     },

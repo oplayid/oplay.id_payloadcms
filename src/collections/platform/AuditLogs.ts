@@ -1,6 +1,6 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
 import type { CollectionConfig } from 'payload'
-import { isSuperAdmin } from '@/access'
+import { superAdminOnly } from '@/access'
 
 export const AuditLogs: CollectionConfig = {
   slug: 'audit-logs',
@@ -12,8 +12,10 @@ export const AuditLogs: CollectionConfig = {
     description: 'Jejak perubahan sensitif pada ruang kerja, keanggotaan, dan akses sementara.',
   },
   access: {
-    read: ({ req }) => isSuperAdmin(req.user),
-    create: ({ req }) => isSuperAdmin(req.user),
+    // Log audit adalah control plane: sesi impersonasi scoped tidak boleh
+    // membaca atau menulisnya, walaupun pemiliknya adalah superadmin.
+    read: superAdminOnly,
+    create: superAdminOnly,
     update: () => false,
     delete: () => false,
   },

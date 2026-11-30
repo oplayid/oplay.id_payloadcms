@@ -3,6 +3,8 @@
 import { Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
+import { translate } from '@/i18n/messages'
+import { useAppLocale } from '@/i18n/useAppLocale'
 import { fieldLabel } from '@/lib/legal/dashboard'
 
 export type AccessSelectOption = { value: string; label: string }
@@ -17,23 +19,15 @@ export type TenantAccessFieldOptions = {
 
 type Row = Record<string, any>
 
-const SERVICE_MODULES = ['web-builder', 'legal-cases', 'ecommerce-catalog'] as const
+// Hanya Legal yang punya peran staf tersimpan. Web Builder dan E-Commerce
+// wewenangnya turunan dari peran tenant (owner/branch_manager).
+const SERVICE_MODULES = ['legal-cases'] as const
 
 const FIELD_BY_MODULE: Record<(typeof SERVICE_MODULES)[number], { role: string; scope: string; branch: string }> = {
-  'web-builder': {
-    role: 'webServiceRole',
-    scope: 'webServiceScope',
-    branch: 'webServiceBranch',
-  },
   'legal-cases': {
     role: 'legalServiceRole',
     scope: 'legalServiceScope',
     branch: 'legalServiceBranch',
-  },
-  'ecommerce-catalog': {
-    role: 'catalogServiceRole',
-    scope: 'catalogServiceScope',
-    branch: 'catalogServiceBranch',
   },
 }
 
@@ -42,15 +36,9 @@ function emptyRow(tenantID: string): Row {
     tenant: tenantID,
     tenantRole: 'member',
     branch: null,
-    webServiceRole: 'none',
-    webServiceScope: 'tenant',
-    webServiceBranch: null,
     legalServiceRole: 'none',
     legalServiceScope: 'tenant',
     legalServiceBranch: null,
-    catalogServiceRole: 'none',
-    catalogServiceScope: 'tenant',
-    catalogServiceBranch: null,
   }
 }
 
@@ -80,9 +68,7 @@ function normalizeRows(value: unknown, options?: TenantAccessFieldOptions): Row[
         ...source,
         tenant: tenantID,
         branch: relationID(source.branch) || null,
-        webServiceBranch: relationID(source.webServiceBranch) || null,
         legalServiceBranch: relationID(source.legalServiceBranch) || null,
-        catalogServiceBranch: relationID(source.catalogServiceBranch) || null,
       }
       // Scope yang tidak tersedia untuk actor (misalnya `tenant` bagi manager
       // cabang) harus disimpan sesuai opsi yang benar-benar dipilih form.
@@ -100,11 +86,13 @@ function normalizeRows(value: unknown, options?: TenantAccessFieldOptions): Row[
 
 function Select({
   label,
+  locale,
   value,
   options,
   onChange,
 }: {
   label: string
+  locale: ReturnType<typeof useAppLocale>
   value: string
   options: readonly string[]
   onChange: (value: string) => void
@@ -119,7 +107,7 @@ function Select({
       >
         {options.map((option) => (
           <option key={option} value={option}>
-            {fieldLabel(option) || option}
+            {fieldLabel(option, locale) || option}
           </option>
         ))}
       </select>
@@ -129,11 +117,13 @@ function Select({
 
 function OptionSelect({
   label,
+  placeholder,
   value,
   options,
   onChange,
 }: {
   label: string
+  placeholder: string
   value: string
   options: AccessSelectOption[]
   onChange: (value: string) => void
@@ -146,7 +136,7 @@ function OptionSelect({
         onChange={(event) => onChange(event.target.value)}
         value={value}
       >
-        <option value="">— Pilih —</option>
+        <option value="">{placeholder}</option>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -166,6 +156,7 @@ export function TenantAccessEditor({
   options: TenantAccessFieldOptions
   onChange: (rows: Row[]) => void
 }) {
+  const locale = useAppLocale()
   const rows = normalizeRows(value, options)
 
   function update(index: number, patch: Row) {
@@ -191,9 +182,11 @@ export function TenantAccessEditor({
     <div className="space-y-4 sm:col-span-2">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-medium">Keanggotaan tenant dan role layanan</p>
+          <p className="text-sm font-medium">
+            {translate(locale, 'dashboard.access.membershipsTitle')}
+          </p>
           <p className="text-xs text-muted-foreground">
-            Role mengikuti hierarki: superadmin → manager utama → manager cabang → staf layanan.
+            {translate(locale, 'dashboard.access.hierarchyNote')}
           </p>
         </div>
         <Button
@@ -204,13 +197,13 @@ export function TenantAccessEditor({
           variant="outline"
         >
           <Plus aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
-          Tambah keanggotaan
+          {translate(locale, 'dashboard.access.addMembership')}
         </Button>
       </div>
 
       {rows.length === 0 && (
         <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
-          Belum ada keanggotaan tenant.
+          {translate(locale, 'dashboard.access.noMemberships')}
         </p>
       )}
 
@@ -229,7 +222,8 @@ export function TenantAccessEditor({
           <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4" key={`${tenantID}-${index}`}>
             <div className="grid gap-3 sm:grid-cols-3">
               <OptionSelect
-                label="Tenant"
+                label={translate(locale, 'dashboard.access.tenant')}
+                placeholder={translate(locale, 'dashboard.access.selectTenant')}
                 onChange={(nextTenant) =>
                   onChange(rows.map((current, position) => (position === index ? resetServiceFields(current, nextTenant) : current)))
                 }
@@ -237,7 +231,8 @@ export function TenantAccessEditor({
                 value={tenantID}
               />
               <Select
-                label="Role tenant"
+                label={translate(locale, 'dashboard.access.tenantRole')}
+                locale={locale}
                 onChange={(nextRole) => {
                   const isManager = nextRole === 'owner' || nextRole === 'branch_manager'
                   const cleared = isManager ? clearServiceFields(row) : row
@@ -248,16 +243,18 @@ export function TenantAccessEditor({
               />
               {needsRowBranch ? (
                 <OptionSelect
-                  label="Cabang yang dikelola"
+                  label={translate(locale, 'dashboard.access.managedBranches')}
+                  placeholder={translate(locale, 'dashboard.access.selectBranch')}
                   onChange={(branch) => update(index, { branch: branch || null })}
                   options={branches}
                   value={relationID(row.branch)}
                 />
               ) : (
                 <div className="text-xs text-muted-foreground">
-                  {isManagerRow
-                    ? 'Role layanan otomatis mengikuti jabatan manager.'
-                    : 'Anggota mendapat akses hanya lewat role layanan di bawah.'}
+                  {translate(
+                    locale,
+                    isManagerRow ? 'dashboard.access.ownerNote' : 'dashboard.access.managerNote',
+                  )}
                 </div>
               )}
             </div>
@@ -279,7 +276,8 @@ export function TenantAccessEditor({
                         {options.moduleLabels[serviceKey] ?? serviceKey}
                       </p>
                       <Select
-                        label="Role"
+                        label={translate(locale, 'dashboard.access.role')}
+                        locale={locale}
                         onChange={(nextRole) =>
                           update(index, {
                             [fields.role]: nextRole,
@@ -291,7 +289,8 @@ export function TenantAccessEditor({
                       />
                       {role !== 'none' && scopes.length > 0 && (
                         <Select
-                          label="Scope"
+                          label={translate(locale, 'dashboard.access.scope')}
+                          locale={locale}
                           onChange={(nextScope) =>
                             update(index, { [fields.scope]: nextScope, [fields.branch]: null })
                           }
@@ -301,7 +300,8 @@ export function TenantAccessEditor({
                       )}
                       {showBranch && (
                         <OptionSelect
-                          label="Cabang akses"
+                          label={translate(locale, 'dashboard.access.accessBranch')}
+                          placeholder={translate(locale, 'dashboard.access.selectBranch')}
                           onChange={(branch) => update(index, { [fields.branch]: branch || null })}
                           options={branches}
                           value={relationID(row[fields.branch])}
@@ -321,7 +321,7 @@ export function TenantAccessEditor({
                 variant="ghost"
               >
                 <Trash2 aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
-                Hapus keanggotaan
+                {translate(locale, 'dashboard.access.removeMembership')}
               </Button>
             </div>
           </div>

@@ -3,6 +3,7 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { CACHE_TAGS, cacheQuery } from './contentCache'
 import { getPlatformTenant } from './platformTenant'
+import { themeRefValue } from './themeRef'
 
 type ThemeData = Record<string, any>
 
@@ -47,14 +48,14 @@ const cachedThemeData = cacheQuery(
  * Resolve theme preset: use provided preset, otherwise use platform tenant default.
  */
 export const getThemeData = cache(async function getThemeData(
-  preset?: string | null,
+  preset?: unknown,
 ): Promise<ThemeData> {
-  let effectivePreset = (preset || '').trim()
+  let effectivePreset = themeRefValue(preset)
   if (!effectivePreset) {
     const platform = await getPlatformTenant()
     effectivePreset =
-      ((platform as { defaultThemePreset?: string | null } | null)?.defaultThemePreset || '').trim() ||
-      ((platform?.themePreset as string | undefined) || '').trim()
+      themeRefValue((platform as { defaultThemePreset?: unknown } | null)?.defaultThemePreset) ||
+      themeRefValue(platform?.themePreset)
   }
 
   if (effectivePreset) {

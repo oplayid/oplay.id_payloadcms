@@ -3,9 +3,16 @@ import { getMessages } from '@/i18n/messages'
 
 import { fieldLabel } from './dashboard'
 
-const EMPTY = getMessages('id').common.empty
-
 type DateInput = string | number | Date | null | undefined
+type LocaleLike = string | null | undefined
+
+function empty(locale?: LocaleLike): string {
+  return getMessages(locale).common.empty
+}
+
+function intlLocale(locale?: LocaleLike): string {
+  return normalizeAppLocale(locale) === 'en' ? 'en-US' : 'id-ID'
+}
 
 function toDate(value: DateInput): Date | null {
   if (value === null || value === undefined) return null
@@ -29,33 +36,33 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export function formatIDR(value?: number | string | null): string {
+export function formatIDR(value?: number | string | null, locale?: LocaleLike): string {
   const numericValue = typeof value === 'number' ? value : Number(value ?? 0)
   const amount = Number.isFinite(numericValue) ? numericValue : 0
 
-  return new Intl.NumberFormat('id-ID', {
+  return new Intl.NumberFormat(intlLocale(locale), {
     currency: 'IDR',
     maximumFractionDigits: 0,
     style: 'currency',
   }).format(amount)
 }
 
-export function formatDateID(value?: DateInput): string {
+export function formatDateID(value?: DateInput, locale?: LocaleLike): string {
   const date = toDate(value)
-  if (!date) return EMPTY
+  if (!date) return empty(locale)
 
-  return new Intl.DateTimeFormat('id-ID', {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
   }).format(date)
 }
 
-export function formatDateTimeID(value?: DateInput): string {
+export function formatDateTimeID(value?: DateInput, locale?: LocaleLike): string {
   const date = toDate(value)
-  if (!date) return EMPTY
+  if (!date) return empty(locale)
 
-  return new Intl.DateTimeFormat('id-ID', {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     day: '2-digit',
     hour: '2-digit',
     hour12: false,
@@ -65,25 +72,23 @@ export function formatDateTimeID(value?: DateInput): string {
   }).format(date)
 }
 
-type LocaleLike = string | null | undefined
-
 export function statusLabel(value?: string | null, locale?: LocaleLike): string {
-  if (value === null || value === undefined || String(value).trim() === '') return EMPTY
+  if (value === null || value === undefined || String(value).trim() === '') return empty(locale)
   const key = String(value)
-  const labels = getMessages(normalizeAppLocale(locale)).legal.status as Record<string, string>
-  return labels[key] ?? fieldLabel(key)
+  const labels = getMessages(locale).legal.status as Record<string, string>
+  return labels[key] ?? fieldLabel(key, locale)
 }
 
 export function matterTypeLabel(value?: string | null, locale?: LocaleLike): string {
-  if (value === null || value === undefined || String(value).trim() === '') return EMPTY
+  if (value === null || value === undefined || String(value).trim() === '') return empty(locale)
   const key = String(value)
-  const labels = getMessages(normalizeAppLocale(locale)).legal.matterType as Record<string, string>
-  return labels[key] ?? fieldLabel(key)
+  const labels = getMessages(locale).legal.matterType as Record<string, string>
+  return labels[key] ?? fieldLabel(key, locale)
 }
 
 export function practiceAreaLabel(value?: string | null, locale?: LocaleLike): string {
-  if (value === null || value === undefined || String(value).trim() === '') return EMPTY
+  if (value === null || value === undefined || String(value).trim() === '') return empty(locale)
   const key = String(value)
-  const labels = getMessages(normalizeAppLocale(locale)).legal.practiceArea as Record<string, string>
-  return labels[key] ?? fieldLabel(key)
+  const labels = getMessages(locale).legal.practiceArea as Record<string, string>
+  return labels[key] ?? fieldLabel(key, locale)
 }

@@ -10,6 +10,7 @@ import {
   isRequestSenior,
 } from '@/access/legal/roles'
 import { branchField } from '@/collections/shared/branchField'
+import { localizedFieldLabel } from '@/lib/legal/dashboard'
 import { catatPenghapusanLegal, catatPerubahanLegal } from '@/hooks/legal/auditLegal'
 import {
   legalMatterFilterOptions,
@@ -150,7 +151,7 @@ export const Expenses: CollectionConfig = {
         'courier_notary',
         'expert_witness',
         'other',
-      ],
+      ].map((value) => ({ value, label: localizedFieldLabel(value) })),
       access: { update: editableByNonFinance },
     },
     {
@@ -182,14 +183,20 @@ export const Expenses: CollectionConfig = {
     {
       name: 'approvalStatus',
       type: 'select',
-      options: ['submitted', 'approved', 'rejected'],
+      options: ['submitted', 'approved', 'rejected'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'submitted',
       access: { create: statusPersetujuanAccess, update: statusPersetujuanAccess },
     },
     {
       name: 'billingStatus',
       type: 'select',
-      options: ['unbilled', 'invoiced', 'reimbursed'],
+      options: ['unbilled', 'invoiced', 'reimbursed'].map((value) => ({
+        value,
+        label: localizedFieldLabel(value),
+      })),
       defaultValue: 'unbilled',
       admin: { readOnly: true },
       access: { create: () => false, update: onlySystem },

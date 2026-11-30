@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useSyncExternalStore, useTransition } from 'react'
 
 import { setDashboardLocaleAction } from '@/app/dashboard-actions'
+import { translate } from '@/i18n/messages'
 import {
   DASHBOARD_LOCALE_COOKIE,
   normalizeDashboardLocale,
@@ -37,7 +38,7 @@ export function DashboardLocaleSwitcher() {
 
   return (
     <div
-      aria-label="Bahasa konten dashboard"
+      aria-label={translate(locale, 'dashboard.shell.switchLanguage')}
       className="hidden items-center gap-1 rounded-lg border border-border bg-white p-0.5 sm:flex"
     >
       <Languages aria-hidden="true" className="ml-1.5 h-3.5 w-3.5 text-muted-foreground" />

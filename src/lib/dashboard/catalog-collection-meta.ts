@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { hasServiceRoleForTenant } from '@/access/legal/roles'
+import { hasManagerServiceRoleForTenant } from '@/access/legal/roles'
 import {
   deriveFormFields,
   findDashboardDocumentByID,
@@ -34,8 +34,8 @@ export type CollectionMeta = {
   deleteRoles: string[]
 }
 
-const CATALOG_VIEW_ROLES = ['marketing']
-const CATALOG_EDIT_ROLES = ['marketing']
+// E-Commerce tidak punya peran staf: wewenang dihitung dari `tenantRole`.
+const CATALOG_MANAGER_ROLES: string[] = []
 
 const BASE_META: Record<
   EcomDashSlug,
@@ -43,50 +43,50 @@ const BASE_META: Record<
 > = {
   products: {
     slug: 'products',
-    label: 'Produk',
-    singular: 'Produk',
-    description: 'Katalog produk UMKM lengkap dengan harga, stok, gambar, dan tautan WhatsApp.',
+    label: 'ecommerce.dashboard.collections.products.label',
+    singular: 'ecommerce.dashboard.collections.products.singular',
+    description: 'ecommerce.dashboard.collections.products.description',
     titleField: 'name',
     defaultSort: '-updatedAt',
     searchFields: ['name', 'slug', 'sku'],
-    filter: { name: 'stockStatus', label: 'Status Stok', options: ['in-stock', 'pre-order', 'out-of-stock'] },
+    filter: { name: 'stockStatus', label: 'ecommerce.dashboard.filters.stockStatus', options: ['in-stock', 'pre-order', 'out-of-stock'] },
     columns: [
-      { name: 'name', label: 'Nama', kind: 'primary', sortable: true },
-      { name: 'category', label: 'Kategori', kind: 'relation' },
-      { name: 'price', label: 'Harga', kind: 'money', sortable: true },
-      { name: 'stockStatus', label: 'Stok', kind: 'badge' },
-      { name: 'isFeatured', label: 'Unggulan', kind: 'bool' },
+      { name: 'name', label: 'ecommerce.dashboard.fields.name', kind: 'primary', sortable: true },
+      { name: 'category', label: 'ecommerce.dashboard.fields.category', kind: 'relation' },
+      { name: 'price', label: 'ecommerce.dashboard.fields.price', kind: 'money', sortable: true },
+      { name: 'stockStatus', label: 'ecommerce.dashboard.fields.stockStatus', kind: 'badge' },
+      { name: 'isFeatured', label: 'ecommerce.dashboard.fields.isFeatured', kind: 'bool' },
     ],
   },
   'product-categories': {
     slug: 'product-categories',
-    label: 'Kategori Produk',
-    singular: 'Kategori Produk',
-    description: 'Kelola kategori katalog.',
+    label: 'ecommerce.dashboard.collections.productCategories.label',
+    singular: 'ecommerce.dashboard.collections.productCategories.singular',
+    description: 'ecommerce.dashboard.collections.productCategories.description',
     titleField: 'name',
     defaultSort: 'name',
     searchFields: ['name', 'slug'],
     columns: [
-      { name: 'name', label: 'Nama', kind: 'primary', sortable: true },
-      { name: 'slug', label: 'Slug', kind: 'text' },
-      { name: 'updatedAt', label: 'Diperbarui', kind: 'date', sortable: true },
+      { name: 'name', label: 'ecommerce.dashboard.fields.name', kind: 'primary', sortable: true },
+      { name: 'slug', label: 'ecommerce.dashboard.fields.slug', kind: 'text' },
+      { name: 'updatedAt', label: 'ecommerce.dashboard.fields.updatedAt', kind: 'date', sortable: true },
     ],
   },
   'catalog-inquiries': {
     slug: 'catalog-inquiries',
-    label: 'Pertanyaan Masuk',
-    singular: 'Pertanyaan',
-    description: 'Lead/pertanyaan dari katalog yang masuk lewat WhatsApp.',
+    label: 'ecommerce.dashboard.collections.catalogInquiries.label',
+    singular: 'ecommerce.dashboard.collections.catalogInquiries.singular',
+    description: 'ecommerce.dashboard.collections.catalogInquiries.description',
     titleField: 'customerName',
     defaultSort: '-createdAt',
     searchFields: ['customerName', 'customerPhone'],
-    filter: { name: 'status', label: 'Status', options: ['new', 'contacted', 'completed'] },
+    filter: { name: 'status', label: 'ecommerce.dashboard.filters.status', options: ['new', 'contacted', 'completed'] },
     columns: [
-      { name: 'customerName', label: 'Nama', kind: 'primary', sortable: true },
-      { name: 'customerPhone', label: 'Telepon', kind: 'text' },
-      { name: 'product', label: 'Produk', kind: 'relation' },
-      { name: 'status', label: 'Status', kind: 'badge' },
-      { name: 'createdAt', label: 'Dibuat', kind: 'date', sortable: true },
+      { name: 'customerName', label: 'ecommerce.dashboard.fields.customerName', kind: 'primary', sortable: true },
+      { name: 'customerPhone', label: 'ecommerce.dashboard.fields.customerPhone', kind: 'text' },
+      { name: 'product', label: 'ecommerce.dashboard.fields.product', kind: 'relation' },
+      { name: 'status', label: 'ecommerce.dashboard.fields.status', kind: 'badge' },
+      { name: 'createdAt', label: 'ecommerce.dashboard.fields.createdAt', kind: 'date', sortable: true },
     ],
   },
 }
@@ -96,9 +96,9 @@ export const COLLECTION_META: Record<EcomDashSlug, CollectionMeta> = Object.from
     slug,
     {
       ...BASE_META[slug],
-      viewRoles: CATALOG_VIEW_ROLES,
-      createRoles: CATALOG_EDIT_ROLES,
-      deleteRoles: CATALOG_EDIT_ROLES,
+      viewRoles: CATALOG_MANAGER_ROLES,
+      createRoles: CATALOG_MANAGER_ROLES,
+      deleteRoles: CATALOG_MANAGER_ROLES,
     },
   ]),
 ) as Record<EcomDashSlug, CollectionMeta>
@@ -109,74 +109,51 @@ export function resolveSlug(value: string | undefined): EcomDashSlug | null {
 }
 
 export function canView(
-  slug: EcomDashSlug,
+  _slug: EcomDashSlug,
   user: unknown,
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
-  return hasServiceRoleForTenant(
-    user,
-    'ecommerce-catalog',
-    COLLECTION_META[slug].viewRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'ecommerce-catalog', tenantID, branchID)
 }
 
 export function canCreate(
-  slug: EcomDashSlug,
+  _slug: EcomDashSlug,
   user: unknown,
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
-  return hasServiceRoleForTenant(
-    user,
-    'ecommerce-catalog',
-    COLLECTION_META[slug].createRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'ecommerce-catalog', tenantID, branchID)
 }
 
 export function canDelete(
-  slug: EcomDashSlug,
+  _slug: EcomDashSlug,
   user: unknown,
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
-  return hasServiceRoleForTenant(
-    user,
-    'ecommerce-catalog',
-    COLLECTION_META[slug].deleteRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'ecommerce-catalog', tenantID, branchID)
 }
 
 export function canEdit(
-  slug: EcomDashSlug,
+  _slug: EcomDashSlug,
   user: unknown,
   tenantID?: string | null,
   branchID?: string | null,
 ): boolean {
-  return hasServiceRoleForTenant(
-    user,
-    'ecommerce-catalog',
-    COLLECTION_META[slug].createRoles,
-    tenantID,
-    branchID,
-  )
+  return hasManagerServiceRoleForTenant(user, 'ecommerce-catalog', tenantID, branchID)
 }
 
 export function getFormFields(
   slug: EcomDashSlug,
   payload: any,
-  options: { collection?: any } = {},
+  options: { collection?: any; locale?: string | null } = {},
 ): DashboardFieldView[] {
   const collection = options.collection ?? getCollection(payload, slug)
   return deriveFormFields(collection, slug, {
     includeStatus: true,
     includePassword: false,
+    locale: options.locale,
   })
 }
 

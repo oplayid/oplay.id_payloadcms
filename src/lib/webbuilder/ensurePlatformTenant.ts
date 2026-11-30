@@ -21,7 +21,25 @@ export async function ensurePlatformTenant(payload: Payload): Promise<Tenant | n
     overrideAccess: true,
   })
 
-  if (existing.docs[0]) return existing.docs[0] as Tenant
+  if (existing.docs[0]) {
+    const root = existing.docs[0] as Tenant & {
+      ancestorIDs?: unknown[] | null
+      parent?: unknown
+    }
+    if (root.parent == null && !root.ancestorIDs?.length) return root
+
+    return (await payload.update({
+      collection: 'tenants',
+      id: root.id,
+      data: {
+        parent: null,
+        ancestorIDs: [],
+      } as never,
+      depth: 0,
+      overrideAccess: true,
+      context: { skipTenantValidation: true, skipHierarchySync: true },
+    })) as Tenant
+  }
 
   const slug = (process.env.PLATFORM_TENANT_SLUG || 'platform').toLowerCase()
 
@@ -45,7 +63,9 @@ export async function ensurePlatformTenant(payload: Payload): Promise<Tenant | n
         status: 'active',
         defaultLayoutMode: 'canvas',
         customDomains: [],
-      },
+        parent: null,
+        ancestorIDs: [],
+      } as never,
       depth: 0,
       overrideAccess: true,
       context: { skipTenantValidation: true },
@@ -64,6 +84,8 @@ export async function ensurePlatformTenant(payload: Payload): Promise<Tenant | n
       status: 'active',
       defaultLayoutMode: 'canvas',
       customDomains: [],
+      parent: null,
+      ancestorIDs: [],
       branding: {
         brandName: process.env.PLATFORM_NAME || slug,
       },

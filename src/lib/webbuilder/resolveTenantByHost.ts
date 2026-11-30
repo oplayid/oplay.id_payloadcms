@@ -71,7 +71,7 @@ async function queryByCustomDomain(host: string): Promise<HostTenant | null> {
     collection: 'tenants',
     where: { 'customDomains.domain': { equals: host } },
     limit: 20,
-    depth: 1,
+    depth: 0,
     overrideAccess: true,
   })
 
@@ -102,7 +102,7 @@ async function queryBySlug(slug: string): Promise<HostTenant | null> {
       ],
     },
     limit: 1,
-    depth: 1,
+    depth: 0,
     overrideAccess: true,
   })
 
@@ -115,7 +115,7 @@ async function queryRootTenant(): Promise<HostTenant | null> {
     collection: 'tenants',
     where: ROOT_TENANT_WHERE as never,
     limit: 20,
-    depth: 1,
+    depth: 0,
     overrideAccess: true,
   })
 
@@ -129,7 +129,7 @@ async function queryFirstTenant(): Promise<HostTenant | null> {
     collection: 'tenants',
     where: { status: { not_equals: 'suspended' } },
     limit: 1,
-    depth: 1,
+    depth: 0,
     overrideAccess: true,
     sort: 'createdAt',
   })

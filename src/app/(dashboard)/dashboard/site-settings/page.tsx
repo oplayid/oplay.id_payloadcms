@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 
+import { translate } from '@/i18n/messages'
 import { requireInternalUser } from '@/lib/legal/auth'
 
 import { saveDocumentAction } from '../actions'
@@ -24,7 +25,7 @@ export default async function DashboardSiteSettingsPage() {
   if (!context.tenantID) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-        Akun Anda belum terhubung ke tenant mana pun. Hubungi superadmin untuk menetapkan workspace.
+        {translate(context.locale, 'dashboard.siteSettings.noTenant')}
       </div>
     )
   }
@@ -41,9 +42,11 @@ export default async function DashboardSiteSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Pengaturan Situs</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {translate(context.locale, 'dashboard.nav.items.siteSettings')}
+        </h1>
         <p className="mt-1 text-muted-foreground">
-          Nama brand, logo, warna, domain, modul, dan pengaturan tampilan tenant aktif dikelola di sini.
+          {translate(context.locale, 'dashboard.siteSettings.description')}
         </p>
       </div>
       <DocumentForm
@@ -54,7 +57,7 @@ export default async function DashboardSiteSettingsPage() {
         relationOptions={relationOptions}
         redirectHref="/dashboard/site-settings"
         saveAction={saveDocumentAction}
-        singular="Pengaturan Situs"
+        singular={translate(context.locale, 'dashboard.nav.items.siteSettings')}
         slug="tenants"
       />
     </div>

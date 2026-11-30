@@ -1,16 +1,16 @@
 import {
-  SERVICE_MODULES,
+  GRANTABLE_SERVICE_MODULES,
   assignableServiceRoles,
   assignableServiceScopes,
   getAssignableTenantRoles,
   getManagerBranchIDs,
   isSuperAdmin,
   isTenantOwner,
-  SERVICE_MODULE_LABELS,
-  type ServiceModule,
+  type GrantableServiceModule,
   type ServiceTenantInfo,
 } from '@/access/legal/roles'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
+import { serviceModuleLabel } from '@/lib/legal/dashboard'
 
 export type UserAccessSelectOption = {
   value: string
@@ -21,9 +21,9 @@ export type UserAccessOptions = {
   tenants: UserAccessSelectOption[]
   tenantRoles: Record<string, string[]>
   branchesByTenant: Record<string, UserAccessSelectOption[]>
-  serviceRolesByTenant: Record<string, Record<ServiceModule, string[]>>
+  serviceRolesByTenant: Record<string, Record<GrantableServiceModule, string[]>>
   serviceScopesByTenant: Record<string, string[]>
-  moduleLabels: Record<ServiceModule, string>
+  moduleLabels: Record<GrantableServiceModule, string>
 }
 
 function optionID(value: unknown): string | null {
@@ -50,6 +50,7 @@ export async function getUserAccessOptions(
   payload: any,
   user: unknown,
   context: DashboardTenantContext,
+  locale: string | null | undefined = context.locale,
 ): Promise<UserAccessOptions> {
   const [tenantResult, branchResult] = await Promise.all([
     payload.find({
@@ -80,7 +81,7 @@ export async function getUserAccessOptions(
   const tenantsOut: UserAccessSelectOption[] = []
   const tenantRoles: Record<string, string[]> = {}
   const branchesByTenant: Record<string, UserAccessSelectOption[]> = {}
-  const serviceRolesByTenant: Record<string, Record<ServiceModule, string[]>> = {}
+  const serviceRolesByTenant: Record<string, Record<GrantableServiceModule, string[]>> = {}
   const serviceScopesByTenant: Record<string, string[]> = {}
 
   for (const tenant of tenants) {
@@ -108,11 +109,11 @@ export async function getUserAccessOptions(
     branchesByTenant[tenantID] = tenantBranches
     serviceScopesByTenant[tenantID] = [...assignableServiceScopes(user, tenantID)]
     serviceRolesByTenant[tenantID] = Object.fromEntries(
-      SERVICE_MODULES.map((serviceKey) => [
+      GRANTABLE_SERVICE_MODULES.map((serviceKey) => [
         serviceKey,
         assignableServiceRoles(user, serviceKey, tenant as ServiceTenantInfo),
       ]),
-    ) as Record<ServiceModule, string[]>
+    ) as Record<GrantableServiceModule, string[]>
   }
 
   return {
@@ -121,6 +122,11 @@ export async function getUserAccessOptions(
     branchesByTenant,
     serviceRolesByTenant,
     serviceScopesByTenant,
-    moduleLabels: SERVICE_MODULE_LABELS,
+    moduleLabels: Object.fromEntries(
+      GRANTABLE_SERVICE_MODULES.map((serviceKey) => [
+        serviceKey,
+        serviceModuleLabel(serviceKey, locale),
+      ]),
+    ) as Record<GrantableServiceModule, string>,
   }
 }
