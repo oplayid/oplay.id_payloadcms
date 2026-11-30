@@ -1,6 +1,15 @@
 'use client'
 
-import { ArrowLeft, Loader2, Save } from 'lucide-react'
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+} from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -39,6 +48,7 @@ export type FormFieldView = {
     | 'uploadFile'
     | 'point'
     | 'advanced'
+    | 'blocks'
   required: boolean
   readOnly: boolean
   options?: string[]
@@ -48,6 +58,11 @@ export type FormFieldView = {
   max?: number
   description?: string
   system: boolean
+  blockSchemas?: Array<{
+    type: string
+    label: string
+    fields: FormFieldView[]
+  }>
 }
 
 export type SaveDocumentAction = (
@@ -82,6 +97,64 @@ function jsonValue(value: unknown): string {
   } catch {
     return String(value)
   }
+}
+
+type BlockSchemaView = NonNullable<FormFieldView['blockSchemas']>[number]
+type BlockValue = Record<string, any> & { blockType: string }
+
+function setNestedValue<T extends Record<string, any>>(target: T, path: string, value: unknown): T {
+  const next = { ...target } as T
+  const parts = path.split('.')
+  let cursor: Record<string, any> = next
+  parts.forEach((part, index) => {
+    if (index === parts.length - 1) {
+      cursor[part] = value
+      return
+    }
+    cursor[part] = { ...(cursor[part] && typeof cursor[part] === 'object' ? cursor[part] : {}) }
+    cursor = cursor[part]
+  })
+  return next
+}
+
+function normalizeBlockValue(value: unknown, locale: string): BlockValue[] {
+  let source: unknown = value
+  if (typeof source === 'string' && source.trim()) {
+    try {
+      source = JSON.parse(source)
+    } catch {
+      source = []
+    }
+  }
+  if (Array.isArray(source)) {
+    return source.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)) as BlockValue[]
+  }
+  if (source && typeof source === 'object') {
+    const localized = source as Record<string, unknown>
+    const selected = localized[locale] ?? localized.id ?? localized.en
+    if (Array.isArray(selected)) {
+      return selected.filter(
+        (entry) => entry && typeof entry === 'object' && !Array.isArray(entry),
+      ) as BlockValue[]
+    }
+  }
+  return []
+}
+
+function initialBlockValue(schema: BlockSchemaView): BlockValue {
+  let block: BlockValue = { blockType: schema.type }
+  for (const field of schema.fields) {
+    if (field.system || field.readOnly) continue
+    let value: unknown = ''
+    if (field.type === 'checkbox') value = false
+    else if (field.type === 'selectMany' || field.type === 'textMany' || field.type === 'blocks') {
+      value = []
+    } else if (field.type === 'select') {
+      value = field.options?.[0] ?? ''
+    }
+    block = setNestedValue(block, field.name, value)
+  }
+  return block
 }
 
 function toInputValue(field: FormFieldView, source: Record<string, unknown>): any {
@@ -127,6 +200,166 @@ function FieldLabel({ field, htmlFor }: { field: FormFieldView; htmlFor?: string
       {field.label}
       {field.required && <span className="ml-0.5 text-destructive">*</span>}
     </Label>
+  )
+}
+
+function BlockFieldEditor({
+  field,
+  value,
+  locale,
+  onChange,
+  relationOptions,
+}: {
+  field: FormFieldView
+  value: any
+  locale: ReturnType<typeof useAppLocale>
+  onChange: (value: BlockValue[]) => void
+  relationOptions: Record<string, Option[]>
+}) {
+  const [selectedType, setSelectedType] = useState('')
+  const schemas = field.blockSchemas ?? []
+  const blocks = normalizeBlockValue(value, locale)
+
+  function updateAt(index: number, next: BlockValue) {
+    const copy = [...blocks]
+    copy[index] = next
+    onChange(copy)
+  }
+
+  function move(index: number, delta: number) {
+    const target = index + delta
+    if (target < 0 || target >= blocks.length) return
+    const copy = [...blocks]
+    ;[copy[index], copy[target]] = [copy[target], copy[index]]
+    onChange(copy)
+  }
+
+  function addBlock() {
+    const schema = schemas.find((item) => item.type === selectedType)
+    if (!schema) return
+    onChange([...blocks, initialBlockValue(schema)])
+    setSelectedType('')
+  }
+
+  return (
+    <div className="space-y-3 sm:col-span-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-48 flex-1 space-y-2">
+          <FieldLabel field={field} />
+          <select
+            aria-label={translate(locale, 'dashboard.form.blocks.select')}
+            className="h-10 w-full rounded-md border border-input bg-white px-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+            onChange={(event) => setSelectedType(event.target.value)}
+            value={selectedType}
+          >
+            <option value="">{translate(locale, 'dashboard.form.blocks.select')}</option>
+            {schemas.map((schema) => (
+              <option key={schema.type} value={schema.type}>
+                {schema.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button disabled={!selectedType} onClick={addBlock} type="button" variant="outline">
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          {translate(locale, 'dashboard.form.blocks.add')}
+        </Button>
+      </div>
+      {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
+
+      {blocks.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+          {translate(locale, 'dashboard.form.blocks.empty')}
+        </p>
+      ) : (
+        blocks.map((block, index) => {
+          const schema = schemas.find((item) => item.type === block.blockType)
+          const editable = (schema?.fields ?? []).filter((item) => !item.system)
+
+          return (
+            <div
+              className="space-y-3 rounded-lg border border-border bg-muted/20 p-4"
+              key={`${index}-${block.blockType}-${String(block.id ?? '')}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">
+                  {schema?.label ?? block.blockType ?? translate(locale, 'dashboard.form.blocks.unnamed')}
+                </p>
+                <div className="flex items-center gap-1">
+                  <Button
+                    aria-label={translate(locale, 'dashboard.form.blocks.moveUp')}
+                    disabled={index === 0}
+                    onClick={() => move(index, -1)}
+                    size="icon"
+                    title={translate(locale, 'dashboard.form.blocks.moveUp')}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    aria-label={translate(locale, 'dashboard.form.blocks.moveDown')}
+                    disabled={index === blocks.length - 1}
+                    onClick={() => move(index, 1)}
+                    size="icon"
+                    title={translate(locale, 'dashboard.form.blocks.moveDown')}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    aria-label={translate(locale, 'dashboard.form.blocks.duplicate')}
+                    onClick={() => {
+                      const duplicate = { ...block }
+                      delete duplicate.id
+                      onChange([...blocks.slice(0, index + 1), duplicate, ...blocks.slice(index + 1)])
+                    }}
+                    size="icon"
+                    title={translate(locale, 'dashboard.form.blocks.duplicate')}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Copy aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    aria-label={translate(locale, 'dashboard.form.blocks.remove')}
+                    onClick={() => onChange(blocks.filter((_, position) => position !== index))}
+                    size="icon"
+                    title={translate(locale, 'dashboard.form.blocks.remove')}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Trash2 aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+
+              {editable.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {translate(locale, 'dashboard.form.blocks.noFields')}
+                </p>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {editable.map((nested) => (
+                    <FieldControl
+                      field={nested}
+                      idPrefix={`block-${index}`}
+                      key={nested.name}
+                      locale={locale}
+                      onChange={(next) => updateAt(index, setNestedValue(block, nested.name, next))}
+                      options={relationOptions[nested.relationTo ?? ''] ?? []}
+                      relationOptions={relationOptions}
+                      value={nestedValue(block, nested.name)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })
+      )}
+    </div>
   )
 }
 
@@ -239,6 +472,7 @@ export function DocumentForm({
                 locale={locale}
                 onChange={(value) => setValue(field.name, value)}
                 options={relationOptions[field.relationTo ?? ''] ?? []}
+                relationOptions={relationOptions}
                 tenantAccessOptions={
                   field.name === 'tenants' ? tenantAccessOptions : undefined
                 }
@@ -334,6 +568,8 @@ function FieldControl({
   locale,
   onChange,
   options,
+  idPrefix,
+  relationOptions,
   tenantAccessOptions,
 }: {
   field: FormFieldView
@@ -341,9 +577,11 @@ function FieldControl({
   locale: ReturnType<typeof useAppLocale>
   onChange: (value: any) => void
   options: Option[]
+  idPrefix?: string
+  relationOptions?: Record<string, Option[]>
   tenantAccessOptions?: TenantAccessFieldOptions
 }) {
-  const id = `field-${field.name.replace(/\./g, '-')}`
+  const id = `field-${idPrefix ? `${idPrefix}-` : ''}${field.name.replace(/\./g, '-')}`
   const isJson = ['json', 'richText', 'point', 'advanced'].includes(field.type)
 
   if (field.name === 'tenants' && tenantAccessOptions) {
@@ -439,6 +677,18 @@ function FieldControl({
         </select>
         {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
       </div>
+    )
+  }
+
+  if (field.type === 'blocks') {
+    return (
+      <BlockFieldEditor
+        field={field}
+        locale={locale}
+        onChange={(next) => onChange(next)}
+        relationOptions={relationOptions ?? {}}
+        value={value}
+      />
     )
   }
 

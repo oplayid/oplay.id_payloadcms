@@ -338,11 +338,20 @@ export function getFormFields(
   options: { id?: string | null; collection?: any; user?: unknown; locale?: string | null } = {},
 ): DashboardFieldView[] {
   const collection = options.collection ?? getCollection(payload, slug)
-  const fields = deriveFormFields(collection, slug, {
+  const derived = deriveFormFields(collection, slug, {
     includeStatus: true,
     includePassword: false,
     locale: options.locale,
   })
+
+  // AdvancedHTML mengeksekusi HTML/CSS/JS mentah. Hook Pages.beforeValidate
+  // tetap menjadi pertahanan akhir; di UI kita sembunyikan lebih awal agar
+  // owner/branch manager tidak diberi opsi yang pasti ditolak.
+  const fields = derived.map((field) =>
+    field.blockSchemas && !isSuperAdmin(options.user)
+      ? { ...field, blockSchemas: field.blockSchemas.filter((block) => block.type !== 'AdvancedHTML') }
+      : field,
+  )
 
   if (slug === 'tenants' && !isSuperAdmin(options.user)) {
     return fields.filter((field) => !TENANT_SUPERADMIN_ONLY_FIELDS.has(field.name))
@@ -359,7 +368,12 @@ export async function getDocumentFormData(
   context: DashboardTenantContext,
 ) {
   const collection = getCollection(payload, slug)
-  const fields = getFormFields(slug, payload, { id, collection, user })
+  const fields = getFormFields(slug, payload, {
+    id,
+    collection,
+    user,
+    locale: context.locale,
+  })
   const doc = id
     ? ((await findDashboardDocumentByID({
         payload,
@@ -371,7 +385,18 @@ export async function getDocumentFormData(
       })) ?? {})
     : {}
 
-  const relations = [...new Set(fields.filter((field) => field.relationTo).map((field) => field.relationTo!))]
+  // Field di dalam blok juga memakai renderer yang sama, jadi opsi
+  // relationship/upload-nya harus ikut dimuat.
+  const relationNames = new Set<string>()
+  const collectRelations = (items: DashboardFieldView[]) => {
+    for (const field of items) {
+      if (field.relationTo) relationNames.add(field.relationTo)
+      for (const schema of field.blockSchemas ?? []) collectRelations(schema.fields)
+    }
+  }
+  collectRelations(fields)
+
+  const relations = [...relationNames]
   const pairs = await Promise.all(
     relations.map(async (relationTo) => [
       relationTo,

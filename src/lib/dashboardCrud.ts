@@ -45,6 +45,13 @@ export type DashboardFieldType =
   | 'uploadFile'
   | 'point'
   | 'advanced'
+  | 'blocks'
+
+export type DashboardBlockSchema = {
+  type: string
+  label: string
+  fields: DashboardFieldView[]
+}
 
 export type DashboardFieldView = {
   name: string
@@ -59,6 +66,7 @@ export type DashboardFieldView = {
   max?: number
   description?: string
   system: boolean
+  blockSchemas?: DashboardBlockSchema[]
 }
 
 export type DashboardTenantContext = {
@@ -208,6 +216,33 @@ function flattenFields(
 
     if (['group', 'tabs'].includes(field.type) && Array.isArray(field.fields)) {
       result.push(...flattenFields(field.fields, `${name}.`, locale))
+      continue
+    }
+
+    if (field.type === 'blocks') {
+      const blockSchemas: DashboardBlockSchema[] = (Array.isArray(field.blocks) ? field.blocks : [])
+        .filter((block: any) => Boolean(block?.slug))
+        .map((block: any) => ({
+          type: String(block.slug),
+          label:
+            labelText(block.labels?.singular, locale) ||
+            labelText(block.labels, locale) ||
+            labelText(block.label, locale) ||
+            String(block.slug),
+          fields: flattenFields(block.fields ?? [], '', locale),
+        }))
+
+      result.push({
+        name,
+        label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
+        type: 'blocks',
+        required: Boolean(field.required),
+        readOnly: Boolean(field.admin?.readOnly),
+        hasMany: true,
+        description: labelText(field.admin?.description, locale) || undefined,
+        system: false,
+        blockSchemas,
+      })
       continue
     }
 
@@ -413,6 +448,46 @@ export function coerceFieldValue(
     }
     case 'selectMany':
       return Array.isArray(raw) ? raw.map(String) : []
+    case 'blocks': {
+      const parsed = typeof raw === 'string' ? parseJSONValue(field.label, raw) : raw
+      if (parsed === undefined) return undefined
+      if (!Array.isArray(parsed)) {
+        throw new Error(`Kolom ${field.label} harus berupa daftar blok.`)
+      }
+
+      return parsed.map((entry: unknown, index: number) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          throw new Error(`Blok ke-${index + 1} pada kolom ${field.label} tidak valid.`)
+        }
+        const original = entry as Record<string, any>
+        const blockType = String(original.blockType ?? original.type ?? '')
+        const schema = field.blockSchemas?.find((item) => item.type === blockType)
+        if (!blockType || !schema) {
+          throw new Error(`Jenis blok pada blok ke-${index + 1} tidak dikenal.`)
+        }
+
+        // Pertahankan field bawaan/field tersembunyi dari dokumen lama, lalu
+        // tulis ulang hanya field yang memang dieditor di dashboard.
+        const clean: Record<string, any> = { ...original }
+        delete clean.__key
+        delete clean.__open
+        clean.blockType = blockType
+
+        for (const nested of schema.fields) {
+          if (nested.system || nested.readOnly || nested.name === '__file') continue
+          const nestedValue = getNestedValue(original, nested.name)
+          if (nestedValue === undefined) continue
+          const coerced = coerceFieldValue(nested, nestedValue, nested.name)
+          if (coerced === undefined) continue
+          if (nested.required && isEmpty(coerced)) {
+            throw new Error(`Blok ${schema.label}: kolom ${nested.label} wajib diisi.`)
+          }
+          setNestedValue(clean, nested.name, coerced)
+        }
+
+        return clean
+      })
+    }
     case 'relationship':
     case 'upload':
       if (field.hasMany) return Array.isArray(raw) ? raw.map(String).filter(Boolean) : []

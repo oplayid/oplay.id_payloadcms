@@ -25,7 +25,7 @@ import {
   type TenantAccessEntry,
 } from '@/access/legal/roles'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
-import { deriveFormFields, scopeWhere } from '@/lib/dashboardCrud'
+import { buildDashboardData, deriveFormFields, scopeWhere } from '@/lib/dashboardCrud'
 import { getVisibleNavGroups } from '@/lib/legal/dashboard'
 import { IMPERSONATION_SCOPES_KEY } from '@/lib/platform/impersonationTokens'
 import {
@@ -684,5 +684,79 @@ describe('dashboard derived form fields', () => {
     )
 
     expect(fields.map((field) => field.name)).toEqual(['name', 'tenants'])
+  })
+
+  it('exposes block schemas and nested fields for the dashboard block editor', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'canvasBlocks',
+            type: 'blocks',
+            label: { id: 'Susunan Blok', en: 'Block layout' },
+            blocks: [
+              {
+                slug: 'HeroBanner',
+                labels: { singular: { id: 'Hero Banner', en: 'Hero banner' }, plural: 'Hero Banners' },
+                fields: [
+                  { name: 'title', type: 'text', label: { id: 'Judul', en: 'Title' } },
+                  { name: 'sessions', type: 'array' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      'pages',
+      { locale: 'id' },
+    )
+
+    const field = fields.find((item) => item.name === 'canvasBlocks')
+    expect(field?.type).toBe('blocks')
+    expect(field?.blockSchemas?.[0]).toMatchObject({
+      type: 'HeroBanner',
+      label: 'Hero Banner',
+    })
+    expect(field?.blockSchemas?.[0]?.fields.map((item) => item.name)).toEqual(['title'])
+  })
+
+  it('coerces block editor values into Payload block data', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'canvasBlocks',
+            type: 'blocks',
+            blocks: [
+              {
+                slug: 'HeroBanner',
+                labels: { singular: 'Hero Banner' },
+                fields: [
+                  { name: 'title', type: 'text' },
+                  { name: 'rating', type: 'number' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      'pages',
+    )
+
+    const data = buildDashboardData(fields, {
+      canvasBlocks: [
+        {
+          blockType: 'HeroBanner',
+          id: 'existing-id',
+          title: 'Halo',
+          rating: '5',
+          __key: 'ui-only',
+        },
+      ],
+    })
+
+    expect(data.canvasBlocks).toEqual([
+      { blockType: 'HeroBanner', id: 'existing-id', title: 'Halo', rating: 5 },
+    ])
   })
 })

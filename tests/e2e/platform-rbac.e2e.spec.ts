@@ -60,6 +60,24 @@ function selectForLabel(row: Locator, label: string): Locator {
   return row.locator('label').filter({ hasText: label }).locator('select').first()
 }
 
+async function createPageWithHeroBlock(page: Page, slug: string): Promise<void> {
+  await page.goto('/dashboard/collections/pages/new')
+  await page.locator('#field-title').fill(`Halaman ${slug}`)
+  await page.locator('#field-slug').fill(slug)
+
+  const blockSelect = page.getByRole('combobox', { name: 'Pilih jenis blok' })
+  await blockSelect.selectOption('HeroBanner')
+  await page.getByRole('button', { name: 'Tambah blok' }).click()
+
+  await expect(page.locator('#field-block-0-title')).toBeVisible()
+  await page.locator('#field-block-0-title').fill(`Hero ${slug}`)
+
+  await page.getByRole('button', { name: 'Simpan' }).click()
+  await expect(page.locator('div[aria-live="polite"]')).toContainText(
+    /data berhasil dibuat/i,
+  )
+}
+
 async function startImpersonation(data: Record<string, unknown>) {
   const response = await superadminPage.request.post('/api/platform/impersonation', {
     data,
@@ -265,6 +283,66 @@ test('manager cabang hanya dapat memilih role dan scope di cabangnya', async () 
 
   await branchManagerPage.goto('/dashboard/collections/tenants')
   await expectNotFound(branchManagerPage)
+})
+
+test('owner tenant dapat menyusun blok lewat dashboard', async () => {
+  await superadminOwnerPage.goto('/dashboard/collections/pages/new')
+  const blockSelect = superadminOwnerPage.getByRole('combobox', { name: 'Pilih jenis blok' })
+  await expect(blockSelect).toBeVisible()
+  await expect(blockSelect.locator('option')).not.toHaveCount(0)
+  expect(await optionValues(blockSelect)).toContain('AdvancedHTML')
+
+  await createPageWithHeroBlock(superadminOwnerPage, 'halaman-blok-owner-e2e')
+
+  const result = await fixtures.payload.find({
+    collection: 'pages',
+    locale: 'id',
+    depth: 0,
+    limit: 10,
+    overrideAccess: true,
+    where: { slug: { equals: 'halaman-blok-owner-e2e' } },
+  })
+  const blocks = (result.docs[0] as unknown as { canvasBlocks?: unknown[] })?.canvasBlocks ?? []
+  expect(blocks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        blockType: 'HeroBanner',
+        title: 'Hero halaman-blok-owner-e2e',
+      }),
+    ]),
+  )
+})
+
+test('manager cabang dapat menyusun blok tanpa opsi AdvancedHTML', async () => {
+  await branchManagerPage.goto('/dashboard/collections/pages/new')
+  const blockSelect = branchManagerPage.getByRole('combobox', { name: 'Pilih jenis blok' })
+  await expect(blockSelect).toBeVisible()
+  await expect(blockSelect.locator('option')).not.toHaveCount(0)
+  expect(await optionValues(blockSelect)).not.toContain('AdvancedHTML')
+
+  await createPageWithHeroBlock(branchManagerPage, 'halaman-blok-cabang-e2e')
+
+  const result = await fixtures.payload.find({
+    collection: 'pages',
+    locale: 'id',
+    depth: 0,
+    limit: 10,
+    overrideAccess: true,
+    where: { slug: { equals: 'halaman-blok-cabang-e2e' } },
+  })
+  const page = result.docs[0] as unknown as {
+    branch?: unknown
+    canvasBlocks?: unknown[]
+  }
+  expect(relationID(page.branch)).toBe(fixtures.branchID)
+  expect(page.canvasBlocks ?? []).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        blockType: 'HeroBanner',
+        title: 'Hero halaman-blok-cabang-e2e',
+      }),
+    ]),
+  )
 })
 
 test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', async () => {
