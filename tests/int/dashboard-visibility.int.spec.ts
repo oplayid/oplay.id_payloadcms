@@ -25,7 +25,12 @@ import {
   type TenantAccessEntry,
 } from '@/access/legal/roles'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
-import { buildDashboardData, deriveFormFields, scopeWhere } from '@/lib/dashboardCrud'
+import {
+  buildDashboardData,
+  collectDashboardRelationNames,
+  deriveFormFields,
+  scopeWhere,
+} from '@/lib/dashboardCrud'
 import { getVisibleNavGroups } from '@/lib/legal/dashboard'
 import { IMPERSONATION_SCOPES_KEY } from '@/lib/platform/impersonationTokens'
 import {
@@ -758,5 +763,174 @@ describe('dashboard derived form fields', () => {
     expect(data.canvasBlocks).toEqual([
       { blockType: 'HeroBanner', id: 'existing-id', title: 'Halo', rating: 5 },
     ])
+  })
+
+  it('exposes Payload default values so required fields can be created', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'stockStatus',
+            type: 'select',
+            required: true,
+            defaultValue: 'in-stock',
+            options: ['in-stock', 'out-of-stock'],
+          },
+        ],
+      },
+      'products',
+    )
+
+    expect(fields[0]?.defaultValue).toBe('in-stock')
+  })
+
+  it('exposes fields from unnamed and named Payload tabs', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            type: 'tabs',
+            tabs: [
+              { label: 'Identitas', fields: [{ name: 'fullName', type: 'text' }] },
+              {
+                name: 'contact',
+                label: 'Kontak',
+                fields: [{ name: 'email', type: 'email' }],
+              },
+            ],
+          },
+        ],
+      },
+      'members',
+    )
+
+    expect(fields.map((field) => field.name)).toEqual(['fullName', 'contact.email'])
+  })
+
+  it('exposes array item schemas, including nested arrays', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'variants',
+            type: 'array',
+            fields: [
+              { name: 'name', type: 'text' },
+              {
+                name: 'options',
+                type: 'array',
+                fields: [{ name: 'label', type: 'text' }],
+              },
+            ],
+          },
+        ],
+      },
+      'products',
+    )
+    const field = fields.find((item) => item.name === 'variants')
+
+    expect(field?.type).toBe('array')
+    expect(field?.itemFields?.map((item) => item.name)).toEqual(['name', 'options'])
+    expect(field?.itemFields?.[1]?.itemFields?.[0]?.name).toBe('label')
+  })
+
+  it('coerces array rows and preserves row IDs', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          {
+            name: 'variants',
+            type: 'array',
+            fields: [
+              { name: 'name', type: 'text', required: true },
+              { name: 'priceDelta', type: 'number' },
+            ],
+          },
+        ],
+      },
+      'products',
+    )
+    const data = buildDashboardData(fields, {
+      variants: [
+        { id: 'row-1', name: 'Ukuran', priceDelta: '10', __key: 'ui-only' },
+        { name: 'Warna', priceDelta: '' },
+      ],
+    })
+
+    expect(data.variants).toEqual([
+      { id: 'row-1', name: 'Ukuran', priceDelta: 10 },
+      { name: 'Warna' },
+    ])
+  })
+
+  it('stores code fields as raw strings instead of JSON', () => {
+    const fields = deriveFormFields(
+      { fields: [{ name: 'customCss', type: 'code' }] },
+      'tenants',
+    )
+    const css = '.card { color: red; }'
+
+    expect(buildDashboardData(fields, { customCss: css })).toEqual({ customCss: css })
+    expect(buildDashboardData(fields, { customCss: '' })).toEqual({})
+  })
+
+  it('exposes a theme template and validates themeData structure', () => {
+    const fields = deriveFormFields(
+      { fields: [{ name: 'themeData', type: 'json', required: true }] },
+      'themes',
+    )
+    const template = JSON.parse(fields[0]?.jsonTemplate ?? '{}')
+
+    expect(template.colors).toBeTypeOf('object')
+    expect(template.fonts).toBeTypeOf('object')
+    expect(template.effects).toBeTypeOf('object')
+    expect(buildDashboardData(fields, { themeData: template })).toEqual({ themeData: template })
+    expect(() => buildDashboardData(fields, { themeData: { colors: {} } })).toThrow(/fonts/)
+  })
+
+  it('validates rich text as Lexical JSON with a root node', () => {
+    const fields = deriveFormFields({ fields: [{ name: 'bio', type: 'richText' }] }, 'members')
+
+    expect(buildDashboardData(fields, { bio: { root: { children: [] } } })).toEqual({
+      bio: { root: { children: [] } },
+    })
+    expect(() => buildDashboardData(fields, { bio: '{"children":[]}' })).toThrow(/Lexical/)
+  })
+
+  it('coerces point fields into numeric coordinates', () => {
+    const fields = deriveFormFields({ fields: [{ name: 'location', type: 'point' }] }, 'branches')
+
+    expect(buildDashboardData(fields, { location: ['105.1', '-6.2'] })).toEqual({
+      location: [105.1, -6.2],
+    })
+    expect(() => buildDashboardData(fields, { location: ['105', 'x'] })).toThrow(/dua angka/)
+  })
+
+  it('collects relationship options from arrays, blocks, and direct fields', () => {
+    const fields = deriveFormFields(
+      {
+        fields: [
+          { name: 'heroImage', type: 'upload', relationTo: 'media' },
+          {
+            name: 'items',
+            type: 'array',
+            fields: [{ name: 'photo', type: 'upload', relationTo: 'media' }],
+          },
+          {
+            name: 'canvasBlocks',
+            type: 'blocks',
+            blocks: [
+              {
+                slug: 'Hero',
+                fields: [{ name: 'page', type: 'relationship', relationTo: 'pages' }],
+              },
+            ],
+          },
+        ],
+      },
+      'pages',
+    )
+
+    expect(collectDashboardRelationNames(fields).sort()).toEqual(['media', 'pages'])
   })
 })

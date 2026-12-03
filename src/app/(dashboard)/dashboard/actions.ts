@@ -10,6 +10,7 @@ import {
   coerceFieldValue,
   deleteDashboardDocuments,
   findDashboardDocumentByID,
+  freshDashboardRequest,
   saveDashboardDocument,
   type ActionResult,
 } from '@/lib/dashboardCrud'
@@ -208,7 +209,7 @@ export async function quickUpdateAction(
       depth: 0,
       locale: context.locale,
       overrideAccess: false,
-      req: context.req,
+      req: freshDashboardRequest(context),
       user,
     })
     await revalidateWorkspace(slug)
@@ -260,7 +261,7 @@ export async function sendPortalAccessAction(matterID: string): Promise<ActionRe
 
     const result = await issueLegalPortalGrant({
       payload: prepared.payload,
-      req: prepared.context.req,
+      req: freshDashboardRequest(prepared.context),
       actor: prepared.user,
       matterID,
     })
@@ -280,7 +281,11 @@ export async function revokePortalAccessAction(matterID: string): Promise<Action
     const prepared = await portalMatterContext(matterID)
     if (!prepared.ok) return { ok: false, error: prepared.error }
 
-    const revoked = await revokePortalGrantsForMatter(prepared.payload, matterID, prepared.context.req)
+    const revoked = await revokePortalGrantsForMatter(
+      prepared.payload,
+      matterID,
+      freshDashboardRequest(prepared.context),
+    )
     await revalidateWorkspace('matters')
     return {
       ok: true,

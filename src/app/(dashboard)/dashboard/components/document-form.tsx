@@ -24,6 +24,7 @@ import { fieldLabel } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
 import { DashboardLocaleSwitcher } from './locale-switcher'
+import { LexicalFieldEditor } from './lexical-field-editor'
 import { TenantAccessEditor, type TenantAccessFieldOptions } from './tenant-access-editor'
 import { useToast } from './toast'
 
@@ -44,10 +45,12 @@ export type FormFieldView = {
     | 'relationship'
     | 'json'
     | 'richText'
+    | 'code'
     | 'upload'
     | 'uploadFile'
     | 'point'
     | 'advanced'
+    | 'array'
     | 'blocks'
   required: boolean
   readOnly: boolean
@@ -56,13 +59,16 @@ export type FormFieldView = {
   hasMany?: boolean
   min?: number
   max?: number
+  defaultValue?: unknown
   description?: string
+  jsonTemplate?: string
   system: boolean
   blockSchemas?: Array<{
     type: string
     label: string
     fields: FormFieldView[]
   }>
+  itemFields?: FormFieldView[]
 }
 
 export type SaveDocumentAction = (
@@ -145,9 +151,14 @@ function initialBlockValue(schema: BlockSchemaView): BlockValue {
   let block: BlockValue = { blockType: schema.type }
   for (const field of schema.fields) {
     if (field.system || field.readOnly) continue
-    let value: unknown = ''
-    if (field.type === 'checkbox') value = false
-    else if (field.type === 'selectMany' || field.type === 'textMany' || field.type === 'blocks') {
+    let value: unknown = field.defaultValue ?? ''
+    if (field.type === 'checkbox') value = field.defaultValue ?? false
+    else if (
+      field.type === 'selectMany' ||
+      field.type === 'textMany' ||
+      field.type === 'blocks' ||
+      field.type === 'array'
+    ) {
       value = []
     } else if (field.type === 'select') {
       value = field.options?.[0] ?? ''
@@ -157,12 +168,79 @@ function initialBlockValue(schema: BlockSchemaView): BlockValue {
   return block
 }
 
-function toInputValue(field: FormFieldView, source: Record<string, unknown>): any {
-  const value = nestedValue(source, field.name)
+function normalizeArrayValue(value: unknown, locale: string): Record<string, any>[] {
+  let source: unknown = value
+  if (typeof source === 'string' && source.trim()) {
+    try {
+      source = JSON.parse(source)
+    } catch {
+      source = []
+    }
+  }
+  if (Array.isArray(source)) {
+    return source.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)) as Record<string, any>[]
+  }
+  if (source && typeof source === 'object') {
+    const localized = source as Record<string, unknown>
+    const selected = localized[locale] ?? localized.id ?? localized.en
+    if (Array.isArray(selected)) {
+      return selected.filter(
+        (entry) => entry && typeof entry === 'object' && !Array.isArray(entry),
+      ) as Record<string, any>[]
+    }
+  }
+  return []
+}
+
+function initialArrayValue(field: FormFieldView): Record<string, any> {
+  let row: Record<string, any> = {}
+  for (const item of field.itemFields ?? []) {
+    if (item.system || item.readOnly) continue
+    let value: unknown = item.defaultValue ?? ''
+    if (item.type === 'checkbox') value = item.defaultValue ?? false
+    else if (
+      item.type === 'selectMany' ||
+      item.type === 'textMany' ||
+      item.type === 'blocks' ||
+      item.type === 'array'
+    ) {
+      value = []
+    } else if (item.type === 'select') {
+      value = item.options?.[0] ?? ''
+    }
+    row = setNestedValue(row, item.name, value)
+  }
+  return row
+}
+
+function pointCoordinates(value: unknown): [string, string] {
+  let source = value
+  if (typeof source === 'string' && source.trim()) {
+    try {
+      source = JSON.parse(source)
+    } catch {
+      source = []
+    }
+  }
+  if (Array.isArray(source) && source.length >= 2) {
+    return [String(source[0] ?? ''), String(source[1] ?? '')]
+  }
+  return ['', '']
+}
+
+function toInputValue(
+  field: FormFieldView,
+  source: Record<string, unknown>,
+  locale: string,
+): any {
+  const stored = nestedValue(source, field.name)
+  const value = stored === undefined && field.defaultValue !== undefined ? field.defaultValue : stored
 
   if (field.type === 'uploadFile') return null
   if (field.type === 'checkbox') return Boolean(value)
-  if (['json', 'richText', 'point', 'advanced'].includes(field.type)) return jsonValue(value)
+  if (['json', 'richText', 'advanced'].includes(field.type)) return jsonValue(value)
+  if (field.type === 'array') return normalizeArrayValue(value, locale)
+  if (field.type === 'point') return pointCoordinates(value)
   if (field.type === 'textMany') {
     return Array.isArray(value) ? value.map(String).join(', ') : value === null || value === undefined ? '' : String(value)
   }
@@ -363,6 +441,147 @@ function BlockFieldEditor({
   )
 }
 
+function ArrayFieldEditor({
+  field,
+  value,
+  locale,
+  onChange,
+  relationOptions,
+  idPrefix,
+}: {
+  field: FormFieldView
+  value: any
+  locale: ReturnType<typeof useAppLocale>
+  onChange: (value: Record<string, any>[]) => void
+  relationOptions: Record<string, Option[]>
+  idPrefix?: string
+}) {
+  const rows = normalizeArrayValue(value, locale)
+  const editable = (field.itemFields ?? []).filter((item) => !item.system)
+
+  function updateAt(index: number, next: Record<string, any>) {
+    const copy = [...rows]
+    copy[index] = next
+    onChange(copy)
+  }
+
+  function move(index: number, delta: number) {
+    const target = index + delta
+    if (target < 0 || target >= rows.length) return
+    const copy = [...rows]
+    ;[copy[index], copy[target]] = [copy[target], copy[index]]
+    onChange(copy)
+  }
+
+  const rowIdPrefix = `${idPrefix ? `${idPrefix}-` : ''}row`
+
+  return (
+    <div className="space-y-3 sm:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FieldLabel field={field} />
+        <Button
+          disabled={field.readOnly}
+          onClick={() => onChange([...rows, initialArrayValue(field)])}
+          type="button"
+          variant="outline"
+        >
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          {translate(locale, 'dashboard.form.array.add')}
+        </Button>
+      </div>
+      {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
+
+      {rows.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+          {translate(locale, 'dashboard.form.array.empty')}
+        </p>
+      ) : (
+        rows.map((row, index) => (
+          <div
+            className="space-y-3 rounded-lg border border-border bg-muted/20 p-4"
+            key={`${index}-${String(row.id ?? '')}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">
+                {translate(locale, 'dashboard.form.array.row', { index: index + 1 })}
+              </p>
+              <div className="flex items-center gap-1">
+                <Button
+                  aria-label={translate(locale, 'dashboard.form.array.moveUp')}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                  size="icon"
+                  title={translate(locale, 'dashboard.form.array.moveUp')}
+                  type="button"
+                  variant="ghost"
+                >
+                  <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                </Button>
+                <Button
+                  aria-label={translate(locale, 'dashboard.form.array.moveDown')}
+                  disabled={index === rows.length - 1}
+                  onClick={() => move(index, 1)}
+                  size="icon"
+                  title={translate(locale, 'dashboard.form.array.moveDown')}
+                  type="button"
+                  variant="ghost"
+                >
+                  <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                </Button>
+                <Button
+                  aria-label={translate(locale, 'dashboard.form.array.duplicate')}
+                  onClick={() => {
+                    const duplicate = { ...row }
+                    delete duplicate.id
+                    onChange([...rows.slice(0, index + 1), duplicate, ...rows.slice(index + 1)])
+                  }}
+                  size="icon"
+                  title={translate(locale, 'dashboard.form.array.duplicate')}
+                  type="button"
+                  variant="ghost"
+                >
+                  <Copy aria-hidden="true" className="h-4 w-4" />
+                </Button>
+                <Button
+                  aria-label={translate(locale, 'dashboard.form.array.remove')}
+                  onClick={() => onChange(rows.filter((_, position) => position !== index))}
+                  size="icon"
+                  title={translate(locale, 'dashboard.form.array.remove')}
+                  type="button"
+                  variant="ghost"
+                >
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
+            {editable.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {translate(locale, 'dashboard.form.array.noFields')}
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {editable.map((item) => (
+                  <FieldControl
+                    field={item}
+                    idPrefix={`${rowIdPrefix}-${index}`}
+                    key={item.name}
+                    locale={locale}
+                    onChange={(next) => updateAt(index, setNestedValue(row, item.name, next))}
+                    options={relationOptions[item.relationTo ?? ''] ?? []}
+                    relationOptions={relationOptions}
+                    value={nestedValue(row, item.name)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  )
+}
+
 export function DocumentForm({
   fields,
   id,
@@ -390,7 +609,9 @@ export function DocumentForm({
   const locale = useAppLocale()
   const { notify } = useToast()
   const [values, setValues] = useState<Record<string, any>>(() =>
-    Object.fromEntries(fields.map((field) => [field.name, toInputValue(field, initialValues)])),
+    Object.fromEntries(
+      fields.map((field) => [field.name, toInputValue(field, initialValues, locale)]),
+    ),
   )
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -415,18 +636,27 @@ export function DocumentForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSaving(true)
-    const result = await saveAction(slug, id, values)
-    setSaving(false)
+    try {
+      const result = await saveAction(slug, id, values)
+      if (!result.ok) {
+        notify(result.error, 'error')
+        return
+      }
 
-    if (!result.ok) {
-      notify(result.error, 'error')
-      return
+      setDirty(false)
+      notify(result.message ?? translate(locale, 'common.saved'))
+      router.push(redirectHref ?? (result.id ? `${listHref}/${result.id}` : listHref))
+      router.refresh()
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : translate(locale, 'dashboard.form.saveFailed'),
+        'error',
+      )
+    } finally {
+      setSaving(false)
     }
-
-    setDirty(false)
-    notify(result.message ?? translate(locale, 'common.saved'))
-    router.push(redirectHref ?? (result.id ? `${listHref}/${result.id}` : listHref))
-    router.refresh()
   }
 
   return (
@@ -582,7 +812,7 @@ function FieldControl({
   tenantAccessOptions?: TenantAccessFieldOptions
 }) {
   const id = `field-${idPrefix ? `${idPrefix}-` : ''}${field.name.replace(/\./g, '-')}`
-  const isJson = ['json', 'richText', 'point', 'advanced'].includes(field.type)
+  const isJson = ['json', 'advanced'].includes(field.type)
 
   if (field.name === 'tenants' && tenantAccessOptions) {
     return (
@@ -692,30 +922,118 @@ function FieldControl({
     )
   }
 
-  if (isJson) {
+  if (field.type === 'array') {
+    return (
+      <ArrayFieldEditor
+        field={field}
+        idPrefix={idPrefix}
+        locale={locale}
+        onChange={(next) => onChange(next)}
+        relationOptions={relationOptions ?? {}}
+        value={value}
+      />
+    )
+  }
+
+  if (field.type === 'code') {
     return (
       <div className="space-y-2 sm:col-span-2">
         <FieldLabel field={field} htmlFor={id} />
         <textarea
+          className="min-h-32 w-full rounded-md border border-input bg-white px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+          id={id}
+          onChange={(event) => onChange(event.target.value)}
+          rows={8}
+          spellCheck={false}
+          value={String(value ?? '')}
+        />
+        <p className="text-xs text-muted-foreground">
+          {translate(locale, 'dashboard.form.descriptionCode')}
+          {field.description ? ` ${field.description}` : ''}
+        </p>
+      </div>
+    )
+  }
+
+  if (field.type === 'point') {
+    const [longitude, latitude] = pointCoordinates(value)
+    return (
+      <div className="space-y-2 sm:col-span-2">
+        <FieldLabel field={field} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-longitude`}>
+              {translate(locale, 'dashboard.form.point.longitude')}
+            </Label>
+            <Input
+              id={`${id}-longitude`}
+              onChange={(event) => onChange([event.target.value, latitude])}
+              step="any"
+              type="number"
+              value={longitude}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-latitude`}>
+              {translate(locale, 'dashboard.form.point.latitude')}
+            </Label>
+            <Input
+              id={`${id}-latitude`}
+              onChange={(event) => onChange([longitude, event.target.value])}
+              step="any"
+              type="number"
+              value={latitude}
+            />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {translate(locale, 'dashboard.form.descriptionPoint')}
+          {field.description ? ` ${field.description}` : ''}
+        </p>
+      </div>
+    )
+  }
+
+  if (field.type === 'richText') {
+    return (
+      <div className="space-y-2 sm:col-span-2">
+        <FieldLabel field={field} htmlFor={id} />
+        <LexicalFieldEditor id={id} onChange={(next) => onChange(next)} value={value} />
+        <p className="text-xs text-muted-foreground">
+          {translate(locale, 'dashboard.form.descriptionWysiwyg')}
+          {field.description ? ` ${field.description}` : ''}
+        </p>
+      </div>
+    )
+  }
+
+  if (isJson) {
+    return (
+      <div className="space-y-2 sm:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FieldLabel field={field} htmlFor={id} />
+          {field.jsonTemplate && (
+            <Button
+              onClick={() => onChange(field.jsonTemplate)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {translate(locale, 'dashboard.form.theme.useTemplate')}
+            </Button>
+          )}
+        </div>
+        <textarea
           className="min-h-44 w-full rounded-md border border-input bg-white px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
           id={id}
           onChange={(event) => onChange(event.target.value)}
-          placeholder={
-            field.type === 'json' ? '[]' : field.type === 'point' ? '[105.0, -6.0]' : '{}'
-          }
+          placeholder="{}"
           rows={10}
           spellCheck={false}
           value={String(value ?? '')}
         />
         <p className="text-xs text-muted-foreground">
-          {translate(
-            locale,
-            field.type === 'richText'
-              ? 'dashboard.form.descriptionLexical'
-              : field.type === 'point'
-                ? 'dashboard.form.descriptionPoint'
-                : 'dashboard.form.descriptionJson',
-          )}
+          {translate(locale, 'dashboard.form.descriptionJson')}
           {field.description ? ` ${field.description}` : ''}
         </p>
       </div>

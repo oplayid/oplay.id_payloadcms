@@ -16,9 +16,17 @@ const TENANT_SLUGS = [
   'rbac-legal-aid-e2e',
 ] as const
 
-const PRODUCT_SLUGS = ['rbac-public-product-e2e', 'rbac-hidden-product-e2e'] as const
+const PRODUCT_SLUGS = [
+  'rbac-public-product-e2e',
+  'rbac-hidden-product-e2e',
+  'rbac-variant-product-e2e',
+] as const
 
 const PAGE_SLUGS = ['halaman-blok-owner-e2e', 'halaman-blok-cabang-e2e'] as const
+
+const MEMBER_SLUGS = ['anggota-richtext-e2e'] as const
+
+const THEME_SLUGS = ['tema-template-e2e'] as const
 
 const USER_EMAILS = [
   'rbac-superadmin-e2e@payloadcms.com',
@@ -71,6 +79,16 @@ export async function cleanupRbacFixtures(): Promise<void> {
   await payload.delete({
     collection: 'pages',
     where: { slug: { in: [...PAGE_SLUGS] } },
+    overrideAccess: true,
+  })
+  await payload.delete({
+    collection: 'members',
+    where: { slug: { in: [...MEMBER_SLUGS] } },
+    overrideAccess: true,
+  })
+  await payload.delete({
+    collection: 'themes',
+    where: { slug: { in: [...THEME_SLUGS] } },
     overrideAccess: true,
   })
   await payload.delete({

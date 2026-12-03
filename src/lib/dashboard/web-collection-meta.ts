@@ -4,6 +4,7 @@ import { isSuperAdmin } from '@/access'
 import { hasManagerServiceRoleForTenant, isTenantOwner } from '@/access/legal/roles'
 import { impersonationAllowsControlPlane } from '@/lib/platform/impersonationTokens'
 import {
+  collectDashboardRelationNames,
   deriveFormFields,
   findDashboardDocumentByID,
   getCollection,
@@ -385,18 +386,9 @@ export async function getDocumentFormData(
       })) ?? {})
     : {}
 
-  // Field di dalam blok juga memakai renderer yang sama, jadi opsi
+  // Field di dalam blok/array juga memakai renderer yang sama, jadi opsi
   // relationship/upload-nya harus ikut dimuat.
-  const relationNames = new Set<string>()
-  const collectRelations = (items: DashboardFieldView[]) => {
-    for (const field of items) {
-      if (field.relationTo) relationNames.add(field.relationTo)
-      for (const schema of field.blockSchemas ?? []) collectRelations(schema.fields)
-    }
-  }
-  collectRelations(fields)
-
-  const relations = [...relationNames]
+  const relations = collectDashboardRelationNames(fields)
   const pairs = await Promise.all(
     relations.map(async (relationTo) => [
       relationTo,

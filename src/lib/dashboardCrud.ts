@@ -22,6 +22,7 @@ import { translate } from '@/i18n/messages'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { syncUserAccessRows } from '@/lib/platform/membershipMirror'
 import { resolveTenantByHost } from '@/lib/webbuilder/resolveTenantByHost'
+import { THEME_TEMPLATE, validateThemeData } from '@/lib/webbuilder/themeSchema'
 
 export type ActionResult =
   | { ok: true; id?: string; message?: string }
@@ -41,10 +42,12 @@ export type DashboardFieldType =
   | 'relationship'
   | 'json'
   | 'richText'
+  | 'code'
   | 'upload'
   | 'uploadFile'
   | 'point'
   | 'advanced'
+  | 'array'
   | 'blocks'
 
 export type DashboardBlockSchema = {
@@ -64,9 +67,14 @@ export type DashboardFieldView = {
   hasMany?: boolean
   min?: number
   max?: number
+  defaultValue?: unknown
   description?: string
+  /** Template JSON yang bisa dipakai pengguna untuk mengisi field kompleks. */
+  jsonTemplate?: string
   system: boolean
   blockSchemas?: DashboardBlockSchema[]
+  /** Skema satu baris untuk field `array` dari Payload. */
+  itemFields?: DashboardFieldView[]
 }
 
 export type DashboardTenantContext = {
@@ -79,6 +87,18 @@ export type DashboardTenantContext = {
   /** Locale yang dipakai untuk baca/tulis Local API dashboard. */
   locale: DashboardLocale
   req: Partial<PayloadRequest>
+}
+
+/**
+ * Adapter Mongo menautkan sesi transaksi ke objek `req`. Query baca dashboard
+ * memakai `context.req` yang sama, jadi req itu tidak boleh dipakai ulang untuk
+ * mutation: sesi transaksinya sudah ditutup. Setiap operasi tulis harus
+ * menerima req baru dengan header yang sama.
+ */
+export function freshDashboardRequest(
+  context: DashboardTenantContext,
+): Partial<PayloadRequest> {
+  return { headers: context.req.headers ? new Headers(context.req.headers) : new Headers() }
 }
 
 /**
@@ -201,9 +221,18 @@ function flattenFields(
   for (const field of fields ?? []) {
     if (!field || field.hidden || field.admin?.hidden || field.admin?.disabled) continue
 
-    // row / collapsible / tabs tidak punya nama data, hanya wadah field.
+    // row / collapsible tidak punya nama data, hanya wadah field.
     if (!field.name && Array.isArray(field.fields)) {
       result.push(...flattenFields(field.fields, prefix, locale))
+      continue
+    }
+    // Payload menyimpan tabs di `field.tabs`, bukan di `field.fields`. Tab
+    // bernama menambah prefix data; tab tanpa nama hanya wadah visual.
+    if (Array.isArray(field.tabs)) {
+      for (const tab of field.tabs) {
+        const tabPrefix = tab.name ? `${prefix}${tab.name}.` : prefix
+        result.push(...flattenFields(tab.fields ?? [], tabPrefix, locale))
+      }
       continue
     }
     if (field.type === 'row' && Array.isArray(field.fields)) {
@@ -218,6 +247,11 @@ function flattenFields(
       result.push(...flattenFields(field.fields, `${name}.`, locale))
       continue
     }
+
+    const label = humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale)
+    const description = labelText(field.admin?.description, locale) || undefined
+    const readOnly = Boolean(field.admin?.readOnly)
+    const defaultValue = field.defaultValue
 
     if (field.type === 'blocks') {
       const blockSchemas: DashboardBlockSchema[] = (Array.isArray(field.blocks) ? field.blocks : [])
@@ -234,14 +268,47 @@ function flattenFields(
 
       result.push({
         name,
-        label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
+        label,
         type: 'blocks',
         required: Boolean(field.required),
-        readOnly: Boolean(field.admin?.readOnly),
+        readOnly,
         hasMany: true,
-        description: labelText(field.admin?.description, locale) || undefined,
+        description,
+        defaultValue,
         system: false,
         blockSchemas,
+      })
+      continue
+    }
+
+    // Array dirender sebagai baris yang bisa ditambah/diurut, termasuk array
+    // di dalam blok. Skema barisnya dipakai ulang oleh coercion dan UI.
+    if (field.type === 'array' && Array.isArray(field.fields)) {
+      result.push({
+        name,
+        label,
+        type: 'array',
+        required: Boolean(field.required),
+        readOnly,
+        hasMany: true,
+        description,
+        defaultValue,
+        system: false,
+        itemFields: flattenFields(field.fields, '', locale),
+      })
+      continue
+    }
+
+    if (field.type === 'code') {
+      result.push({
+        name,
+        label,
+        type: 'code',
+        required: Boolean(field.required),
+        readOnly,
+        description,
+        defaultValue,
+        system: readOnly,
       })
       continue
     }
@@ -257,13 +324,14 @@ function flattenFields(
               : 'json'
       result.push({
         name,
-        label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
+        label,
         type,
         required: Boolean(field.required),
-        readOnly: Boolean(field.admin?.readOnly),
+        readOnly,
         relationTo: field.relationTo ? String(field.relationTo) : undefined,
         hasMany: Boolean(field.hasMany),
-        description: labelText(field.admin?.description, locale) || undefined,
+        description,
+        defaultValue,
         system: false,
       })
       continue
@@ -271,7 +339,6 @@ function flattenFields(
 
     if (field.type === 'join' || field.virtual || field.type === 'virtual') continue
 
-    const readOnly = Boolean(field.admin?.readOnly)
     let type: DashboardFieldType = field.type as DashboardFieldType
     if (field.type === 'text' && field.hasMany) type = 'textMany'
     if (field.type === 'select') type = field.hasMany ? 'selectMany' : 'select'
@@ -283,7 +350,7 @@ function flattenFields(
 
     result.push({
       name,
-      label: humanize(labelText(field.label, locale) || name.split('.').pop() || name, locale),
+      label,
       type,
       required: Boolean(field.required) && !readOnly,
       readOnly,
@@ -296,7 +363,8 @@ function flattenFields(
       hasMany: Boolean(field.hasMany),
       min: typeof field.min === 'number' ? field.min : undefined,
       max: typeof field.max === 'number' ? field.max : undefined,
-      description: labelText(field.admin?.description, locale) || undefined,
+      defaultValue,
+      description,
       system: readOnly || type === 'advanced',
     })
   }
@@ -316,6 +384,14 @@ export function deriveFormFields(
 ): DashboardFieldView[] {
   const locale = options.locale ?? undefined
   const fields = flattenFields(collection?.fields ?? [], '', locale)
+
+  if (slug === 'themes') {
+    for (const field of fields) {
+      if (field.name === 'themeData') {
+        field.jsonTemplate = JSON.stringify(THEME_TEMPLATE, null, 2)
+      }
+    }
+  }
 
   if (collection?.upload) {
     fields.unshift({
@@ -381,6 +457,20 @@ export function deriveFormFields(
   })
 }
 
+/** Kumpulkan semua `relationTo`, termasuk field di dalam blok dan array. */
+export function collectDashboardRelationNames(fields: DashboardFieldView[]): string[] {
+  const names = new Set<string>()
+  const visit = (items: DashboardFieldView[]) => {
+    for (const field of items) {
+      if (field.relationTo) names.add(field.relationTo)
+      for (const schema of field.blockSchemas ?? []) visit(schema.fields)
+      if (field.itemFields) visit(field.itemFields)
+    }
+  }
+  visit(fields)
+  return [...names]
+}
+
 /** Baca nilai bersarang (contoh `branding.brandName`) dari dokumen. */
 export function getNestedValue(source: unknown, path: string): unknown {
   if (!source || typeof source !== 'object') return undefined
@@ -405,6 +495,16 @@ function setNestedValue(target: Record<string, any>, path: string, value: unknow
     }
     cursor = cursor[part]
   })
+}
+
+function deleteNestedValue(target: Record<string, any>, path: string): void {
+  const parts = path.split('.')
+  let cursor: any = target
+  for (const part of parts.slice(0, -1)) {
+    if (!cursor || typeof cursor !== 'object') return
+    cursor = cursor[part]
+  }
+  if (cursor && typeof cursor === 'object') delete cursor[parts[parts.length - 1]]
 }
 
 function parseJSONValue(name: string, raw: unknown): unknown {
@@ -478,9 +578,47 @@ export function coerceFieldValue(
           const nestedValue = getNestedValue(original, nested.name)
           if (nestedValue === undefined) continue
           const coerced = coerceFieldValue(nested, nestedValue, nested.name)
-          if (coerced === undefined) continue
+          if (coerced === undefined) {
+            deleteNestedValue(clean, nested.name)
+            continue
+          }
           if (nested.required && isEmpty(coerced)) {
             throw new Error(`Blok ${schema.label}: kolom ${nested.label} wajib diisi.`)
+          }
+          setNestedValue(clean, nested.name, coerced)
+        }
+
+        return clean
+      })
+    }
+    case 'array': {
+      const parsed = typeof raw === 'string' ? parseJSONValue(field.label, raw) : raw
+      if (parsed === undefined) return undefined
+      if (!Array.isArray(parsed)) {
+        throw new Error(`Kolom ${field.label} harus berupa daftar data.`)
+      }
+
+      const itemFields = field.itemFields ?? []
+      return parsed.map((entry: unknown, index: number) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          throw new Error(`Data ke-${index + 1} pada kolom ${field.label} tidak valid.`)
+        }
+        const original = entry as Record<string, any>
+        const clean: Record<string, any> = { ...original }
+        delete clean.__key
+        delete clean.__open
+
+        for (const nested of itemFields) {
+          if (nested.system || nested.readOnly || nested.name === '__file') continue
+          const nestedValue = getNestedValue(original, nested.name)
+          if (nestedValue === undefined) continue
+          const coerced = coerceFieldValue(nested, nestedValue, nested.name)
+          if (coerced === undefined) {
+            deleteNestedValue(clean, nested.name)
+            continue
+          }
+          if (nested.required && isEmpty(coerced)) {
+            throw new Error(`Data ke-${index + 1}: kolom ${nested.label} wajib diisi.`)
           }
           setNestedValue(clean, nested.name, coerced)
         }
@@ -492,10 +630,44 @@ export function coerceFieldValue(
     case 'upload':
       if (field.hasMany) return Array.isArray(raw) ? raw.map(String).filter(Boolean) : []
       return raw === '' || raw === null || raw === undefined ? null : String(raw)
-    case 'json':
-    case 'richText':
-    case 'point':
-      return parseJSONValue(field.label, raw)
+    case 'code':
+      // Field `code` berisi CSS/JS/HTML mentah, bukan JSON.
+      return raw === '' || raw === null || raw === undefined ? undefined : String(raw)
+    case 'point': {
+      if (raw === '' || raw === null || raw === undefined) return undefined
+      const parsed = typeof raw === 'string' ? parseJSONValue(field.label, raw) : raw
+      if (!Array.isArray(parsed) || parsed.length !== 2) {
+        throw new Error(`Kolom ${field.label} harus berupa dua angka.`)
+      }
+      const coordinates = parsed.map((entry) => Number(entry))
+      if (coordinates.some((entry) => !Number.isFinite(entry))) {
+        throw new Error(`Kolom ${field.label} harus berupa dua angka.`)
+      }
+      return coordinates
+    }
+    case 'json': {
+      const parsed = parseJSONValue(field.label, raw)
+      if (parsed === undefined) return undefined
+      if (field.name === 'themeData') {
+        const error = validateThemeData(parsed)
+        if (error) throw new Error(`Kolom ${field.label}: ${error}`)
+      }
+      return parsed
+    }
+    case 'richText': {
+      const parsed = parseJSONValue(field.label, raw)
+      if (parsed === undefined) return undefined
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        !('root' in (parsed as Record<string, unknown>)) ||
+        typeof (parsed as Record<string, unknown>).root !== 'object'
+      ) {
+        throw new Error(`Kolom ${field.label} harus berupa JSON Lexical yang valid.`)
+      }
+      return parsed
+    }
     case 'date':
       return raw === '' ? null : raw
     default:
@@ -832,7 +1004,15 @@ export async function saveDashboardDocument({
     }
   }
 
-  const data = buildDashboardData(fields, values)
+  let data: Record<string, unknown>
+  try {
+    data = buildDashboardData(fields, values)
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : translate(context.locale, 'errors.dashboard.unknownCollection'),
+    }
+  }
   const uploadFile = values.__file
 
   // `users.tenants[]` adalah proyeksi. Dashboard tetap memakai editor yang sama,
@@ -860,7 +1040,7 @@ export async function saveDashboardDocument({
     draft,
     locale: context.locale,
     overrideAccess: false,
-    req: context.req,
+    req: freshDashboardRequest(context),
     user,
   }
 
@@ -914,7 +1094,7 @@ export async function saveDashboardDocument({
       await syncUserAccessRows({
         userID: savedID,
         entries: userAccessRows,
-        req: { ...context.req, payload, user } as never,
+        req: { ...freshDashboardRequest(context), payload, user } as never,
       })
     }
 
@@ -927,6 +1107,7 @@ export async function saveDashboardDocument({
         : translate(context.locale, 'dashboard.form.created'),
     }
   } catch (error) {
+    console.error('[dashboard-save-debug]', error)
     if (error instanceof Error) return { ok: false, error: error.message }
     if (error && typeof error === 'object' && 'message' in error) {
       return { ok: false, error: String((error as { message: unknown }).message) }
@@ -991,7 +1172,7 @@ export async function deleteDashboardDocuments({
         depth: 0,
         locale: context.locale,
         overrideAccess: false,
-        req: context.req,
+        req: freshDashboardRequest(context),
         user,
       })
       deleted += 1

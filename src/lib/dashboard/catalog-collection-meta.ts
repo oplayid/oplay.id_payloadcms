@@ -2,6 +2,7 @@ import 'server-only'
 
 import { hasManagerServiceRoleForTenant } from '@/access/legal/roles'
 import {
+  collectDashboardRelationNames,
   deriveFormFields,
   findDashboardDocumentByID,
   getCollection,
@@ -177,7 +178,7 @@ export async function getDocumentFormData(
       })) ?? {})
     : {}
 
-  const relations = [...new Set(fields.filter((field) => field.relationTo).map((field) => field.relationTo!))]
+  const relations = collectDashboardRelationNames(fields)
   const pairs = await Promise.all(
     relations.map(async (relationTo) => [
       relationTo,

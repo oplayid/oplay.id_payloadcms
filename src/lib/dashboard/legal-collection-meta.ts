@@ -13,6 +13,7 @@ import {
   isTenantManager,
 } from '@/access/legal/roles'
 import {
+  collectDashboardRelationNames,
   deriveFormFields,
   findDashboardDocumentByID,
   getCollection,
@@ -540,12 +541,10 @@ export async function getDocumentFormData(
 
   const [optionPairs, tenantAccessOptions] = await Promise.all([
     Promise.all(
-      [...new Set(fields.filter((field) => field.relationTo).map((field) => field.relationTo!))].map(
-        async (relationTo) => [
-          relationTo,
-          await getDashboardRelationshipOptions({ payload, user, context, relationTo }),
-        ] as const,
-      ),
+      collectDashboardRelationNames(fields).map(async (relationTo) => [
+        relationTo,
+        await getDashboardRelationshipOptions({ payload, user, context, relationTo }),
+      ] as const),
     ),
     slug === 'users'
       ? getUserAccessOptions(payload, user, context, context.locale)

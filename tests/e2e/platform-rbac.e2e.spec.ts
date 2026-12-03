@@ -345,6 +345,111 @@ test('manager cabang dapat menyusun blok tanpa opsi AdvancedHTML', async () => {
   )
 })
 
+test('owner tenant dapat mengisi field array lewat editor baris', async () => {
+  await superadminOwnerPage.goto('/dashboard/collections/products/new')
+  await superadminOwnerPage.locator('#field-name').fill('Produk Varian E2E')
+  await superadminOwnerPage.locator('#field-slug').fill('rbac-variant-product-e2e')
+
+  const addRow = superadminOwnerPage.getByRole('button', { name: 'Tambah data' })
+  await expect(addRow).toBeVisible()
+  await addRow.click()
+  await expect(superadminOwnerPage.locator('#field-row-0-name')).toBeVisible()
+  await superadminOwnerPage.locator('#field-row-0-name').fill('Ukuran')
+  await superadminOwnerPage.locator('#field-row-0-value').fill('L')
+  await superadminOwnerPage.locator('#field-row-0-priceDelta').fill('2500')
+
+  await superadminOwnerPage.getByRole('button', { name: 'Simpan' }).click()
+  await expect(superadminOwnerPage.locator('div[aria-live="polite"]')).toContainText(
+    /data berhasil dibuat/i,
+  )
+
+  const result = await fixtures.payload.find({
+    collection: 'products',
+    depth: 0,
+    limit: 10,
+    overrideAccess: true,
+    where: { slug: { equals: 'rbac-variant-product-e2e' } },
+  })
+  expect((result.docs[0] as unknown as { variants?: unknown[] })?.variants ?? []).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: 'Ukuran', value: 'L', priceDelta: 2500 }),
+    ]),
+  )
+})
+
+test('field yang tersembunyi dalam tab Payload tampil di dashboard', async () => {
+  await superadminOwnerPage.goto('/dashboard/collections/members/new')
+
+  await expect(superadminOwnerPage.locator('#field-name')).toBeVisible()
+  await expect(superadminOwnerPage.locator('#field-bio')).toBeVisible()
+  await expect(superadminOwnerPage.getByText('Tautan Sosial / Profesional')).toBeVisible()
+  await expect(
+    superadminOwnerPage.getByRole('button', { name: 'Tambah data' }).first(),
+  ).toBeVisible()
+})
+
+test('editor rich text WYSIWYG menyimpan konten Lexical', async () => {
+  await superadminOwnerPage.goto('/dashboard/collections/members/new')
+  await superadminOwnerPage.locator('#field-name').fill('Anggota Rich Text E2E')
+  await superadminOwnerPage.locator('#field-slug').fill('anggota-richtext-e2e')
+
+  const editor = superadminOwnerPage.locator('#field-bio[contenteditable="true"]')
+  await expect(editor).toBeVisible()
+  await editor.fill('Biografi WYSIWYG E2E')
+
+  await superadminOwnerPage.getByRole('button', { name: 'Simpan' }).click()
+  await expect(superadminOwnerPage.locator('div[aria-live="polite"]')).toContainText(
+    /data berhasil dibuat/i,
+  )
+
+  const result = await fixtures.payload.find({
+    collection: 'members',
+    depth: 0,
+    limit: 10,
+    overrideAccess: true,
+    where: { slug: { equals: 'anggota-richtext-e2e' } },
+  })
+  const bio = (result.docs[0] as unknown as { bio?: unknown })?.bio
+  expect(JSON.stringify(bio ?? {})).toContain('Biografi WYSIWYG E2E')
+})
+
+test('template tema mengisi JSON dan validasi schema berjalan', async () => {
+  await superadminPage.goto('/dashboard/collections/themes/new')
+  await superadminPage.locator('#field-name').fill('Tema Template E2E')
+  await superadminPage.locator('#field-slug').fill('tema-template-e2e')
+  await superadminPage.getByRole('button', { name: 'Gunakan template tema' }).click()
+
+  const themeJSON = await superadminPage.locator('#field-themeData').inputValue()
+  expect(themeJSON).toContain('"colors"')
+  expect(themeJSON).toContain('"fonts"')
+  expect(themeJSON).toContain('"effects"')
+
+  await superadminPage.getByRole('button', { name: 'Simpan' }).click()
+  await expect(superadminPage.locator('div[aria-live="polite"]')).toContainText(
+    /data berhasil dibuat/i,
+  )
+
+  const result = await fixtures.payload.find({
+    collection: 'themes',
+    depth: 0,
+    limit: 10,
+    overrideAccess: true,
+    where: { slug: { equals: 'tema-template-e2e' } },
+  })
+  const theme = result.docs[0] as unknown as {
+    id: string
+    themeData?: { colors?: { bg?: string } }
+  }
+  expect(theme?.themeData?.colors?.bg).toBe('#ffffff')
+
+  await superadminPage.goto(`/dashboard/collections/themes/${theme.id}/edit`)
+  await superadminPage.locator('#field-themeData').fill('{"colors":{}}')
+  await superadminPage.getByRole('button', { name: 'Simpan' }).click()
+  await expect(superadminPage.locator('div[aria-live="polite"]')).toContainText(
+    /objek "fonts"/i,
+  )
+})
+
 test('kategori organisasi legal dipilih sebelum role legal dapat ditetapkan', async () => {
   await superadminPage.goto(`/dashboard/collections/tenants/${fixtures.tenantIDs.gating}/edit`)
 
