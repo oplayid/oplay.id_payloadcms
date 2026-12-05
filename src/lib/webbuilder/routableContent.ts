@@ -77,9 +77,7 @@ async function queryPublishedEntry(
         { tenant: { equals: tenantID } },
         { [cfg.slugField]: { equals: slug } },
         { _status: { equals: 'published' } },
-        ...(collection === 'members'
-          ? [{ showOnWebsite: { equals: true } } as Where]
-          : []),
+        ...(cfg.publicWhere ? [cfg.publicWhere] : []),
       ],
     } as Where,
     limit: 1,
@@ -161,9 +159,7 @@ async function queryListing(
   const and: Where[] = [
     { tenant: { equals: tenantID } },
     { _status: { equals: 'published' } },
-    ...(collection === 'members'
-      ? [{ showOnWebsite: { equals: true } } as Where]
-      : []),
+    ...(cfg.publicWhere ? [cfg.publicWhere] : []),
   ]
 
   if (options.category) {
@@ -272,7 +268,13 @@ export const getRoutableForRequest = cache(
     const rawMeta = (entry.meta || {}) as RoutableContentData['meta']
     const title = String(rawMeta.title || entry[contentType.titleField] || '')
     const description =
-      rawMeta.description || entry.excerpt || entry.summary || null
+      rawMeta.description ||
+      (contentType.descriptionField
+        ? (entry[contentType.descriptionField] as string | null | undefined)
+        : null) ||
+      entry.excerpt ||
+      entry.summary ||
+      null
 
     return {
       collection: contentType.collection,

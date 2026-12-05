@@ -1,4 +1,4 @@
-import type { CollectionSlug } from 'payload'
+import type { CollectionSlug, Where } from 'payload'
 import { CACHE_TAGS } from './cacheTags'
 
 /**
@@ -9,9 +9,10 @@ import { CACHE_TAGS } from './cacheTags'
  * - entri sitemap
  * - redirect otomatis saat slug berubah (lihat `lib/pageRedirectSync`)
  *
- * Menambah koleksi baru (mis. `projects`, `events`) cukup menambah satu entri
- * di array ini + mendaftarkan koleksinya di `payload.config.ts`
+ * Menambah koleksi baru (mis. `projects`) cukup menambah satu entri di array
+ * ini + mendaftarkan koleksinya di `payload.config.ts`
  * (collections, seoPlugin, multiTenantPlugin), lalu membuat blok listing-nya.
+ * Renderer detail didaftarkan di `components/webBuilder/content/RoutableDetail`.
  */
 
 export type RoutableCollectionConfig = {
@@ -28,12 +29,23 @@ export type RoutableCollectionConfig = {
   slugField: string
   /** Nama field judul di koleksi. */
   titleField: string
+  /**
+   * Field teks yang dipakai sebagai deskripsi fallback bila `meta.description`
+   * kosong (mis. `openingMessage` pada acara).
+   */
+  descriptionField?: string
   /** Tag cache yang diinvalidasi saat koleksi berubah. */
   cacheTag: string
   /** Batas maksimum item listing dalam satu blok. */
   maxListing: number
   /** Urutan default listing (format Payload, mis. `-publishedAt`). */
   defaultSort: string
+  /**
+   * Filter tambahan yang wajib dipenuhi agar dokumen dianggap publik.
+   * Dipakai konsisten oleh routing, listing, dan sitemap supaya dokumen yang
+   * disembunyikan dari website tidak bocor lewat salah satu jalur.
+   */
+  publicWhere?: Where
 }
 
 export const ROUTABLE_COLLECTIONS: RoutableCollectionConfig[] = [
@@ -56,6 +68,18 @@ export const ROUTABLE_COLLECTIONS: RoutableCollectionConfig[] = [
     cacheTag: CACHE_TAGS.members,
     maxListing: 48,
     defaultSort: 'order',
+    publicWhere: { showOnWebsite: { equals: true } },
+  },
+  {
+    collection: 'events',
+    label: 'Acara',
+    prefixes: ['acara'],
+    slugField: 'slug',
+    titleField: 'title',
+    descriptionField: 'openingMessage',
+    cacheTag: CACHE_TAGS.events,
+    maxListing: 24,
+    defaultSort: '-dateStart',
   },
 ]
 

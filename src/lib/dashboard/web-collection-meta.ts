@@ -94,11 +94,14 @@ const BASE_META: Record<
     titleField: 'title',
     defaultSort: '-updatedAt',
     searchFields: ['title', 'slug'],
-    filter: { name: 'status', label: 'Status', options: ['draft', 'published'] },
+    // Halaman memakai draf Payload, jadi status publikasi ada di `_status`
+    // (bukan field `status` biasa). Filter/kolom harus memakai nama itu agar
+    // daftar halaman tidak kosong saat difilter.
+    filter: { name: '_status', label: 'Status', options: ['draft', 'published'] },
     columns: [
       { name: 'title', label: 'Judul', kind: 'primary', sortable: true },
       { name: 'slug', label: 'Slug', kind: 'text' },
-      { name: 'status', label: 'Status', kind: 'badge', sortable: true },
+      { name: '_status', label: 'Status', kind: 'badge', sortable: true },
       { name: 'updatedAt', label: 'Diperbarui', kind: 'date', sortable: true },
     ],
   },
@@ -123,12 +126,12 @@ const BASE_META: Record<
     singular: 'Acara',
     description: 'Event dan undangan beserta data tamu.',
     titleField: 'title',
-    defaultSort: '-startDate',
-    searchFields: ['title', 'slug'],
+    defaultSort: '-dateStart',
+    searchFields: ['title', 'slug', 'venueName'],
     columns: [
       { name: 'title', label: 'Judul', kind: 'primary', sortable: true },
-      { name: 'startDate', label: 'Mulai', kind: 'date', sortable: true },
-      { name: 'location', label: 'Lokasi', kind: 'text' },
+      { name: 'dateStart', label: 'Mulai', kind: 'date', sortable: true },
+      { name: 'venueName', label: 'Lokasi', kind: 'text' },
       { name: 'updatedAt', label: 'Diperbarui', kind: 'date', sortable: true },
     ],
   },

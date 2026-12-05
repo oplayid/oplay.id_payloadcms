@@ -20,6 +20,10 @@ dashboard (white-label).
 | Dashboard universal | `oplay.id/dashboard`, `faishal.oplay.id/dashboard` | Operasional Legal + E-Commerce, butuh sesi/RBAC |
 | Katalog publik E-Commerce | `faishal.oplay.id/ecommerce` | Proyeksi publik, detail via `?product=<slug>` |
 | Portal klien Legal | `faishal.oplay.id/portal` | Private/token-based, bukan halaman publik |
+| Acara publik | `faishal.oplay.id/acara/<slug-acara>` | Halaman ringkas (tanggal, lokasi, rundown); tanpa rekening/kontak |
+| Undangan publik | `faishal.oplay.id/undangan/umum/<slug-acara>` | Tanpa record tamu; hanya bila `allowPublicInvitation` aktif |
+| Undangan tamu | `faishal.oplay.id/undangan/<nama>-<kode>` | Link pribadi per tamu; sumber nama & RSVP |
+| Link tamu lama | `faishal.oplay.id/undangan?to=<nama\|kode>` | 308 ke link kanonik; 404 bila nama ambigu |
 
 Semua bentuk di atas mengarah ke tenant yang sama. Halaman nested memakai `parent`
 (nested docs) dan tetap relatif terhadap tenant, bukan terhadap host.
@@ -181,9 +185,12 @@ header dashboard. Superadmin tanpa keanggotaan/impersonasi tidak otomatis
 mendapat tenant, termasuk di dashboard. REST/GraphQL anonim hanya boleh membaca
 `pages` dan `posts` yang sudah `published` pada tenant dengan modul Web Builder
 aktif, `members` dan `branches` yang `showOnWebsite: true`, serta `products` yang
-`showOnWebsite: true` bila modul E-Commerce aktif. `events` dan `guests` tidak
-tersedia lewat REST/GraphQL anonim—detail undangan (alamat, kontak, rekening)
-hanya dibuka lewat kunci tamu. Tenant publik untuk pembaca anonim ditentukan
+`showOnWebsite: true` bila modul E-Commerce aktif. `guests` tidak tersedia lewat
+REST/GraphQL anonim—detail undangan (alamat, kontak, rekening) hanya dibuka lewat
+kunci tamu. `events` hanya terbuka lewat halaman `/acara/<slug>` yang dirender
+server tanpa field rekening/kontak, dan `/undangan/umum/<slug>` bila
+`allowPublicInvitation` dicentang (tanpa data tamu, RSVP dinonaktifkan). Tenant
+publik untuk pembaca anonim ditentukan
 hanya dari `Host`, bukan header `payload-tenant`; tenant yang tidak bisa
 di-resolve ditolak. Draft dan konten non-publik tidak terbaca; Live Preview juga
 mensyaratkan peran `owner`/`branch_manager` Web Builder pada tenant/cabang tersebut

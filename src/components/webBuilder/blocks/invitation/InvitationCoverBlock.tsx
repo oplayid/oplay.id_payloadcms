@@ -307,7 +307,7 @@ function Cover({ data, context }: { data: InvitationCoverData; context: Invitati
               >
                 {guestName}
               </p>
-              {data.showPax !== false ? (
+              {data.showPax !== false && !context.isGeneric ? (
                 <p className={`mt-2 text-xs tracking-wide ${tone.muted}`}>
                   {formatPaxCount(guest.pax, locale)}
                 </p>

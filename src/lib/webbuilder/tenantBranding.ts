@@ -39,6 +39,8 @@ type BrandingTenant = Tenant & {
 
 function firstURL(...values: unknown[]): string {
   for (const value of values) {
+    // ID media (query depth 0) bukan URL; lewati agar fallback berikutnya dipakai.
+    if (typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value.trim())) continue
     const url = mediaUrl(value as MediaLike)
     if (url) return url
   }
@@ -66,7 +68,7 @@ export async function getTenantBranding(tenant?: BrandingTenant | null): Promise
       fallback?.brandName?.trim() || platform?.name?.trim() || 'Autonomous Engine',
     logoLight: firstURL(own?.logoLight, fallback?.logoLight),
     logoDark: firstURL(own?.logoDark, fallback?.logoDark, own?.logoLight, fallback?.logoLight),
-    favicon: firstURL(own?.favicon, fallback?.favicon, tenant?.favicon, platform?.favicon),
+    favicon: firstURL(own?.favicon, fallback?.favicon),
     // Warna merek mengikuti tema yang dipilih tenant; tenant tidak menginput HEX.
     ...themeBrandColors(theme),
     hidePlatformCredit: Boolean(own?.hidePlatformCredit ?? fallback?.hidePlatformCredit ?? false),

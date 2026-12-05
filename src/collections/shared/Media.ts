@@ -1,6 +1,7 @@
 import { adminGroupLabel } from '@/i18n/adminGroups'
 import type { CollectionConfig } from 'payload'
 import { sharedAssetEditorAccess } from '@/access'
+import { emitServiceEvent } from '@/platform/events'
 import { branchField } from './branchField'
 
 export const Media: CollectionConfig = {
@@ -13,6 +14,21 @@ export const Media: CollectionConfig = {
     create: sharedAssetEditorAccess,
     update: sharedAssetEditorAccess,
     delete: sharedAssetEditorAccess,
+  },
+  hooks: {
+    // Media dipakai lintas halaman/konten (termasuk logo & favicon tenant).
+    // Saat file diganti/dihapus, cache publik harus dibuang agar URL lama
+    // tidak terus disajikan sampai TTL habis.
+    afterChange: [
+      async () => {
+        await emitServiceEvent('shared.media.changed')
+      },
+    ],
+    afterDelete: [
+      async () => {
+        await emitServiceEvent('shared.media.changed')
+      },
+    ],
   },
   fields: [
     {

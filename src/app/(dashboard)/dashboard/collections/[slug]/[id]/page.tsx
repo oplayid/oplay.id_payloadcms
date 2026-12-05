@@ -63,7 +63,14 @@ function renderValue(field: any, value: unknown, locale: string | null | undefin
   }
 
   if (field.type === 'select') {
-    const text = ['status', 'approvalStatus', 'billingStatus', 'eventType', 'priority'].includes(field.name)
+    const text = [
+      'status',
+      '_status',
+      'approvalStatus',
+      'billingStatus',
+      'eventType',
+      'priority',
+    ].includes(field.name)
       ? statusLabel(String(value), locale)
       : fieldLabel(String(value), locale)
     return (

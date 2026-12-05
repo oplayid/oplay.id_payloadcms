@@ -123,7 +123,9 @@ export function CollectionTable(props: TableProps) {
   const [drawerRow, setDrawerRow] = useState<TableRow | null>(null)
   const [drawerBusy, setDrawerBusy] = useState(false)
 
-  const canQuickStatus = canEdit && filter?.name === 'status' && Boolean(statusOptions?.length)
+  const statusField =
+    filter?.name === 'status' || filter?.name === '_status' ? filter.name : null
+  const canQuickStatus = canEdit && Boolean(statusField) && Boolean(statusOptions?.length)
   const canQuickApproval = canEdit && Boolean(columns.find((column) => column.name === 'approvalStatus'))
 
   const updateParams = useCallback(
@@ -632,7 +634,7 @@ export function CollectionTable(props: TableProps) {
                 ))}
               </dl>
 
-              {canQuickStatus && statusOptions && (
+              {canQuickStatus && statusField && statusOptions && (
                 <div>
                   <label className="mb-2 block text-xs font-medium" htmlFor="drawer-status">
                     {translate(locale, 'common.edit')}{' '}
@@ -644,15 +646,15 @@ export function CollectionTable(props: TableProps) {
                     id="drawer-status"
                     onChange={(event) =>
                       applyQuickUpdate(
-                        'status',
+                        statusField,
                         event.target.value,
                         filterLabels?.[event.target.value] ?? event.target.value,
                       )
                     }
-                    value={drawerRow.raw.status ?? statusOptions[0]}
+                    value={drawerRow.raw[statusField] ?? statusOptions[0]}
                   >
-                    {(drawerRow.raw.status && !statusOptions.includes(drawerRow.raw.status)
-                      ? [drawerRow.raw.status, ...statusOptions]
+                    {(drawerRow.raw[statusField] && !statusOptions.includes(drawerRow.raw[statusField])
+                      ? [drawerRow.raw[statusField], ...statusOptions]
                       : statusOptions
                     ).map((option) => (
                       <option key={option} value={option}>

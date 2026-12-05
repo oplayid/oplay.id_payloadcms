@@ -20,6 +20,15 @@ export const SERVICE_EVENT_TAGS = {
   'shared.branch.changed': [CACHE_TAGS.branches, CACHE_TAGS.legal, CACHE_TAGS.pages],
   'shared.member.changed': [CACHE_TAGS.members],
   'shared.redirect.changed': [CACHE_TAGS.redirects],
+  'shared.media.changed': [
+    CACHE_TAGS.tenants,
+    CACHE_TAGS.pages,
+    CACHE_TAGS.posts,
+    CACHE_TAGS.members,
+    CACHE_TAGS.events,
+    CACHE_TAGS.products,
+    CACHE_TAGS.legal,
+  ],
   'shared.tenant.changed': [
     CACHE_TAGS.tenants,
     CACHE_TAGS.pages,

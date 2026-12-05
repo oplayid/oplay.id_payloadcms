@@ -42,8 +42,33 @@ export default function RsvpFormBlock({
   invitationContext,
 }: InvitationBlockProps<RsvpFormData>) {
   if (!invitationContext) return <InvitationOnlyNotice />
+  if (invitationContext.isGeneric) {
+    return <GenericRsvpNotice title={data.sectionTitle} />
+  }
 
   return <RsvpForm data={data} context={invitationContext} />
+}
+
+/**
+ * Undangan publik tidak punya baris `guests`, jadi jawaban RSVP tidak punya
+ * tempat penyimpanan. Menampilkan formulir yang selalu gagal lebih buruk
+ * daripada menjelaskan bahwa tautan pribadi diperlukan.
+ */
+function GenericRsvpNotice({ title }: { title?: string | null }) {
+  return (
+    <InvitationSection>
+      <SectionHeading title={title || 'Konfirmasi Kehadiran'} />
+      <div
+        className="border border-(--theme-border) bg-(--theme-surface) p-5 text-center md:p-7"
+        style={{ borderRadius: 'var(--theme-radius-box)' }}
+      >
+        <p className="text-sm leading-relaxed text-(--theme-muted)">
+          Konfirmasi kehadiran tersedia melalui tautan undangan pribadi yang kami kirimkan.
+          Silakan hubungi penyelenggara bila Anda belum menerimanya.
+        </p>
+      </div>
+    </InvitationSection>
+  )
 }
 
 function RsvpForm({

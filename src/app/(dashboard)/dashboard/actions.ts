@@ -38,6 +38,7 @@ import {
 
 const QUICK_FIELDS = new Set([
   'status',
+  '_status',
   'approvalStatus',
   'billingStatus',
   'isSharedWithClient',

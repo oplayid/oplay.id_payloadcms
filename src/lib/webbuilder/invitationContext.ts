@@ -61,12 +61,18 @@ export type InvitationGuestInfo = {
 }
 
 export type InvitationBlockContext = {
-  /** Kunci URL tamu (linkSlug) — dipakai endpoint RSVP. */
+  /** Kunci URL tamu (linkSlug) — dipakai endpoint RSVP. Kosong untuk undangan publik. */
   key: string
   guest: InvitationGuestInfo
   event: InvitationEventInfo
   basePath: string
   locale: Locale
+  /**
+   * True untuk undangan publik `/undangan/umum/<slug>` yang tidak terikat
+   * record tamu. Blok yang butuh identitas tamu (mis. RSVP) harus menonaktifkan
+   * dirinya, karena tidak ada baris database untuk menyimpan jawaban.
+   */
+  isGeneric?: boolean
 }
 
 export const RSVP_STATUS_LABEL: Record<InvitationRsvpStatus, string> = {

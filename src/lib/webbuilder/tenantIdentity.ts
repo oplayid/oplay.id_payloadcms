@@ -10,6 +10,7 @@ import { getPlatformHost, getPlatformHosts, isPlatformHost, normalizeHost } from
 /** Slug yang tidak boleh dipakai sebagai handle tenant. */
 export const RESERVED_SLUGS = new Set([
   '_next',
+  'acara',
   'admin',
   'api',
   'app',

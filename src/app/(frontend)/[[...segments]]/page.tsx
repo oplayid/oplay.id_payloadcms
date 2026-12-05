@@ -14,7 +14,7 @@ import InvitationDetail from '@/components/webBuilder/content/InvitationDetail'
 import PageLivePreview from '@/components/webBuilder/content/PageLivePreview'
 import { getPageForRequest, type PageLayoutData } from '@/lib/webbuilder/pageBuilder'
 import { getRoutableForRequest, type RoutableContentData } from '@/lib/webbuilder/routableContent'
-import { getInvitationForRequest, type InvitationContentData } from '@/lib/webbuilder/invitations'
+import { getInvitationForRequest, getLegacyInvitationHref, getPublicInvitationForRequest, type InvitationContentData } from '@/lib/webbuilder/invitations'
 import { getRedirectURL } from '@/lib/webbuilder/redirects'
 import { getServerURL, localizePath } from '@/lib/webbuilder/urls'
 import {
@@ -28,6 +28,7 @@ type Props = {
   params: Promise<{
     segments?: string[]
   }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 type ResolvedRequest =
@@ -35,6 +36,12 @@ type ResolvedRequest =
   | { kind: 'invitation'; data: InvitationContentData }
   | { kind: 'content'; data: RoutableContentData }
   | null
+
+/** Query string bisa berupa array; ambil nilai pertama saja. */
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return String(value[0] || '')
+  return String(value || '')
+}
 
 async function getAuthenticatedUser(headersList: Headers): Promise<User | null> {
   try {
@@ -65,12 +72,22 @@ async function getRequestState() {
  * atas prefix konten.
  */
 const resolveRequest = cache(
-  async (host: string, segments: string[], isPreview: boolean): Promise<ResolvedRequest> => {
+  async (
+    host: string,
+    segments: string[],
+    isPreview: boolean,
+    to: string,
+  ): Promise<ResolvedRequest> => {
     const page = await getPageForRequest(host, segments, isPreview)
     if (page) return { kind: 'page', data: page }
 
     const invitation = await getInvitationForRequest(host, segments, isPreview)
     if (invitation) return { kind: 'invitation', data: invitation }
+
+    // Undangan publik tanpa record tamu (`/undangan/umum/<slug>`). `to` hanya
+    // mengubah sapaan, tidak pernah dibaca sebagai identitas.
+    const publicInvitation = await getPublicInvitationForRequest(host, segments, to)
+    if (publicInvitation) return { kind: 'invitation', data: publicInvitation }
 
     const content = await getRoutableForRequest(host, segments, isPreview)
     if (content) return { kind: 'content', data: content }
@@ -89,12 +106,13 @@ async function resolveForRequest(
   segments: string[],
   draftEnabled: boolean,
   user: User | null,
+  to: string,
 ): Promise<{ resolved: ResolvedRequest; isPreview: boolean }> {
   if (!draftEnabled || !user) {
-    return { resolved: await resolveRequest(host, segments, false), isPreview: false }
+    return { resolved: await resolveRequest(host, segments, false, to), isPreview: false }
   }
 
-  const previewResolved = await resolveRequest(host, segments, true)
+  const previewResolved = await resolveRequest(host, segments, true, to)
   if (!previewResolved?.data.isPreview) {
     return { resolved: previewResolved, isPreview: false }
   }
@@ -105,7 +123,7 @@ async function resolveForRequest(
     return { resolved: previewResolved, isPreview: true }
   }
 
-  return { resolved: await resolveRequest(host, segments, false), isPreview: false }
+  return { resolved: await resolveRequest(host, segments, false, to), isPreview: false }
 }
 
 /** Draft hanya boleh dilihat oleh editor Web Builder tenant pemilik konten. */
@@ -129,8 +147,10 @@ function metaFromResolved(resolved: ResolvedRequest) {
   }
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { segments = [] } = await params
+  const query = await searchParams
+  const to = firstParam(query.to)
   const [{ host, draftEnabled, user }, { branding }] = await Promise.all([
     getRequestState(),
     getRequestBranding(),
@@ -140,6 +160,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     segments,
     draftEnabled,
     user,
+    to,
   )
 
   const info = canViewData(resolved, user) ? metaFromResolved(resolved) : null
@@ -159,14 +180,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         ? new URL(seo.image, getServerURL()).toString()
         : undefined
 
-  const tenantSEO = (info.tenant as { seo?: { noIndex?: boolean | null } | null }).seo
+  const tenantSEO = (
+    info.tenant as {
+      seo?: {
+        title?: string | null
+        description?: string | null
+        noIndex?: boolean | null
+      } | null
+    }
+  ).seo
   const noIndex =
     resolved?.kind === 'invitation' || isPreview || Boolean(tenantSEO?.noIndex)
 
+  // Judul/deskripsi dokumen selalu menang; SEO bawaan tenant menjadi fallback
+  // agar isian "SEO bawaan ruang kerja" di Tenants benar-benar dipakai.
+  const title = seo.title || info.title || tenantSEO?.title || undefined
+  const description = seo.description || tenantSEO?.description || undefined
+
   return {
     metadataBase: new URL(getServerURL()),
-    title: seo.title || info.title || undefined,
-    description: seo.description || undefined,
+    title,
+    description,
     keywords: seo.keywords || undefined,
     applicationName: branding.brandName,
     icons: info.favicon ? { icon: info.favicon } : brandingIcons(branding),
@@ -178,34 +212,42 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       languages: info.alternateURLs,
     },
     openGraph: {
-      title: seo.title || info.title || undefined,
-      description: seo.description || undefined,
+      title,
+      description,
       type: 'website',
       url: info.canonicalURL,
       images: ogImage ? [{ url: ogImage }] : undefined,
     },
     twitter: {
       card: 'summary_large_image',
-      title: seo.title || info.title || undefined,
-      description: seo.description || undefined,
+      title,
+      description,
       images: ogImage ? [ogImage] : undefined,
     },
   }
 }
 
-export default async function UniversalPage({ params }: Props) {
+export default async function UniversalPage({ params, searchParams }: Props) {
   const { segments = [] } = await params
+  const query = await searchParams
+  const to = firstParam(query.to)
   const { host, draftEnabled, user } = await getRequestState()
   const { resolved, isPreview } = await resolveForRequest(
     host,
     segments,
     draftEnabled,
     user,
+    to,
   )
 
   // URL lama dari halaman/artikel yang di-rename: arahkan permanen ke path
   // barunya. Preview tidak dialihkan agar editor bisa membuka draft.
   if (!resolved && !isPreview) {
+    // Kompatibilitas link lama `/undangan?to=<nama|kode>`: cari tamu dulu,
+    // lalu arahkan ke link kanonik. 404 normal bila tidak ada/ambigu.
+    const legacyHref = await getLegacyInvitationHref({ host, segments, to })
+    if (legacyHref) permanentRedirect(legacyHref)
+
     const match = await getRedirectURL({ host, segments })
     if (match) {
       if (match.statusCode === '302') redirect(match.url)

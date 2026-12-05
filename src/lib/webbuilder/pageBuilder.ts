@@ -78,18 +78,24 @@ function pathCandidates(path: string): string[] {
 
 export function faviconFromTenant(tenant: Tenant): string {
   const withBranding = tenant as Tenant & {
-    favicon?: unknown
     branding?: { favicon?: unknown } | null
   }
-  const favicon = withBranding.branding?.favicon || withBranding.favicon
+  const favicon = withBranding.branding?.favicon
 
-  if (typeof favicon === 'string' && favicon.trim()) return favicon.trim()
+  if (typeof favicon === 'string' && favicon.trim()) {
+    const value = favicon.trim()
+    // ID media (hasil query depth 0) bukan URL; biarkan fallback branding.
+    if (/^[a-f0-9]{24}$/i.test(value)) return ''
+    return value
+  }
   if (favicon && typeof favicon === 'object') {
-    const value = favicon as { url?: string; filename?: string }
+    const value = favicon as { url?: string }
     if (value.url) return value.url
   }
 
-  return '/favicon.ico'
+  // Biarkan kosong agar pemanggil memakai fallback branding tenant/platform
+  // (lihat `brandingIcons`), bukan memaksa `/favicon.ico` dari root.
+  return ''
 }
 
 type PageLookupArgs = {
@@ -268,9 +274,7 @@ export const getPageForRequest = cache(
     const page = await findPageForSite({ site, isPreview })
     if (!page) return null
 
-    const tenant = site.tenant as Tenant & {
-      favicon?: string | null
-    }
+    const tenant = site.tenant
 
     const theme = await getThemeData(
       themeRefValue(page.themePreset) ?? themeRefValue(tenant.themePreset),

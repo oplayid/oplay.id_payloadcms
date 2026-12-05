@@ -12,6 +12,15 @@
 export const INVITATION_PREFIX = 'undangan'
 export const INVITATION_CODE_LENGTH = 6
 
+/**
+ * Segmen kedua untuk undangan publik tanpa data tamu:
+ * `/undangan/umum/<slug-acara>`.
+ *
+ * Dipisah dari namespace `linkSlug` tamu supaya slug acara tidak pernah
+ * bertabrakan dengan link pribadi.
+ */
+export const PUBLIC_INVITATION_PREFIX = 'umum'
+
 /** Tanpa huruf/angka yang mudah tertukar (0/o, 1/l/i). */
 const CODE_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz'
 
@@ -67,6 +76,11 @@ export function buildInvitationLinkSlug(name: string | null | undefined, code: s
 /** Path canonical undangan (relatif terhadap base path site). */
 export function invitationPath(linkSlug: string): string {
   return `/${INVITATION_PREFIX}/${linkSlug}`.replace(/\/{2,}/g, '/')
+}
+
+/** Path undangan publik tanpa data tamu untuk satu acara. */
+export function publicInvitationPath(eventSlug: string): string {
+  return `/${INVITATION_PREFIX}/${PUBLIC_INVITATION_PREFIX}/${eventSlug}`.replace(/\/{2,}/g, '/')
 }
 
 /** Normalisasi input URL (uppercase dari QR, spasi, trailing slash). */

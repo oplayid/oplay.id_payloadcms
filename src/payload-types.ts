@@ -538,10 +538,6 @@ export interface Tenant {
     customJs?: string | null;
   };
   /**
-   * URL favicon untuk seluruh halaman tenant ini, contoh /images/favicon.ico atau URL CDN.
-   */
-  favicon?: string | null;
-  /**
    * Pilih tema yang sudah dibuat di koleksi Themes. Warna, font, dan effect tidak diinput manual di tenant.
    */
   themePreset?: (string | null) | Theme;
@@ -3692,7 +3688,7 @@ export interface Event {
    */
   title: string;
   /**
-   * Dipakai untuk membedakan acara di admin. Kosongkan untuk dibuat otomatis dari nama acara.
+   * Dipakai untuk URL publik /acara/<slug> dan /undangan/umum/<slug>. Kosongkan untuk dibuat otomatis dari nama acara.
    */
   slug?: string | null;
   /**
@@ -3731,6 +3727,10 @@ export interface Event {
    */
   rsvpDeadline?: string | null;
   allowRsvp?: boolean | null;
+  /**
+   * Bila aktif, /undangan/umum/<slug> bisa dibuka siapa saja. Nama tamu tidak disimpan dan RSVP dinonaktifkan pada tautan ini.
+   */
+  allowPublicInvitation?: boolean | null;
   /**
    * Dipakai sebagai nilai awal saat menambah tamu baru.
    */
@@ -5119,7 +5119,6 @@ export interface TenantsSelect<T extends boolean = true> {
         customCss?: T;
         customJs?: T;
       };
-  favicon?: T;
   themePreset?: T;
   defaultThemePreset?: T;
   seo?:
@@ -7504,6 +7503,7 @@ export interface EventsSelect<T extends boolean = true> {
   dressCode?: T;
   rsvpDeadline?: T;
   allowRsvp?: T;
+  allowPublicInvitation?: T;
   defaultPax?: T;
   rundown?:
     | T

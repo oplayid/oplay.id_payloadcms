@@ -15,7 +15,9 @@ async function queryPlatformTenant(): Promise<Tenant | null> {
     collection: 'tenants',
     where: ROOT_TENANT_WHERE as never,
     limit: 1,
-    depth: 0,
+    // depth 1 agar upload branding (logo/favicon) ter-populate menjadi objek media (punya url),
+    // bukan hanya ID string.
+    depth: 1,
     overrideAccess: true,
   })
   return (result.docs[0] as Tenant | undefined) ?? null
@@ -48,7 +50,8 @@ export async function getPlatformTenantFromPayload(payload: Payload): Promise<Te
     collection: 'tenants',
     where: ROOT_TENANT_WHERE as never,
     limit: 1,
-    depth: 0,
+    // depth 1 agar upload branding (logo/favicon) ter-populate menjadi objek media (punya url).
+    depth: 1,
     overrideAccess: true,
   })
   return (result.docs[0] as Tenant | undefined) ?? null

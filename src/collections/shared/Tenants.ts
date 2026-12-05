@@ -1319,15 +1319,6 @@ export const Tenants: CollectionConfig = {
       ],
     },
     {
-      name: 'favicon',
-      type: 'text',
-      label: 'URL Favicon',
-      admin: {
-        description:
-          'URL favicon untuk seluruh halaman tenant ini, contoh /images/favicon.ico atau URL CDN.',
-      },
-    },
-    {
       name: 'themePreset',
       type: 'relationship',
       relationTo: 'themes',

@@ -18,8 +18,9 @@ import { isValidSlug, slugifyValue } from '@/lib/webbuilder/slug'
  * Setiap acara menunjuk satu halaman `Pages` yang dipakai sebagai desain
  * undangan, lalu setiap tamu di koleksi `guests` mendapat URL pribadinya.
  *
- * Koleksi ini tidak punya URL publik sendiri. Hanya `guests` yang diakses lewat
- * `/undangan/<nama-tamu>-<kode>`.
+ * Acara juga punya URL publik `/acara/<slug>` (halaman ringkas tanpa data
+ * hadiah) dan dapat membuka undangan publik `/undangan/umum/<slug>` tanpa
+ * record tamu.
  */
 export const Events: CollectionConfig = {
   slug: 'events',
@@ -144,7 +145,7 @@ export const Events: CollectionConfig = {
       admin: {
         position: 'sidebar',
         description:
-          'Dipakai untuk membedakan acara di admin. Kosongkan untuk dibuat otomatis dari nama acara.',
+          'Dipakai untuk URL publik /acara/<slug> dan /undangan/umum/<slug>. Kosongkan untuk dibuat otomatis dari nama acara.',
       },
     },
     branchField,
@@ -273,6 +274,17 @@ export const Events: CollectionConfig = {
       defaultValue: true,
       label: 'Aktifkan konfirmasi kehadiran (RSVP)',
       admin: { width: '50%' },
+    },
+    {
+      name: 'allowPublicInvitation',
+      type: 'checkbox',
+      defaultValue: false,
+      label: 'Buka undangan publik tanpa data tamu',
+      admin: {
+        width: '50%',
+        description:
+          'Bila aktif, /undangan/umum/<slug> bisa dibuka siapa saja. Nama tamu tidak disimpan dan RSVP dinonaktifkan pada tautan ini.',
+      },
     },
     {
       name: 'defaultPax',

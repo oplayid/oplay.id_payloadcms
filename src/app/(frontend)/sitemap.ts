@@ -118,6 +118,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           and: [
             { tenant: { equals: site.tenant.id } },
             { _status: { equals: 'published' } },
+            ...(config.publicWhere ? [config.publicWhere] : []),
           ],
         },
         limit: 5000,

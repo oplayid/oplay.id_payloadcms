@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { RoutableContentData } from '@/lib/webbuilder/routableContent'
 import ArticleDetail from './ArticleDetail'
+import EventDetail from './EventDetail'
 import MemberDetail from './MemberDetail'
 
 export type RoutableDetailProps = {
@@ -16,6 +17,7 @@ export type RoutableDetailProps = {
 const DETAIL_RENDERERS: Record<string, ComponentType<RoutableDetailProps>> = {
   posts: ArticleDetail,
   members: MemberDetail,
+  events: EventDetail,
 }
 
 export default function RoutableDetail({ data }: RoutableDetailProps) {

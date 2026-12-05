@@ -72,7 +72,6 @@ type TenantWithSiteFields = Tenant & {
     isPrimary?: boolean | null
   }> | null
   defaultLayoutMode?: 'inherit' | 'canvas' | 'bare' | null
-  favicon?: string | null
 }
 
 export function splitLocale(segments: string[]): { locale: Locale; segments: string[] } {
@@ -144,7 +143,7 @@ async function queryPlatformTenant(): Promise<TenantWithSiteFields | null> {
     collection: 'tenants',
     where: ROOT_TENANT_WHERE as never,
     limit: 1,
-    depth: 0,
+    depth: 1,
     overrideAccess: true,
   })
 
@@ -164,7 +163,7 @@ async function queryTenantBySlug(slug: string): Promise<TenantWithSiteFields | n
       ],
     },
     limit: 1,
-    depth: 0,
+    depth: 1,
     overrideAccess: true,
   })
 
@@ -184,7 +183,7 @@ async function queryTenantByID(id: string): Promise<TenantWithSiteFields | null>
     const doc = (await payload.findByID({
       collection: 'tenants',
       id,
-      depth: 0,
+      depth: 1,
       overrideAccess: true,
     })) as TenantWithSiteFields | null
 

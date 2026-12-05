@@ -31,7 +31,7 @@ function first(value: string | string[] | undefined): string {
 
 function badgeValue(name: string, value: unknown, locale: string | null | undefined): string {
   const text = String(value ?? '')
-  if (['status', 'approvalStatus', 'billingStatus', 'eventType', 'priority'].includes(name)) {
+  if (['status', '_status', 'approvalStatus', 'billingStatus', 'eventType', 'priority'].includes(name)) {
     return statusLabel(text, locale)
   }
   return fieldLabel(text, locale)
@@ -69,7 +69,10 @@ export default async function CollectionListPage({ params, searchParams }: Props
   const query = await searchParams
 
   const search = first(query.search).trim()
-  const rawFilter = first(query.status ?? query.category ?? query.approvalStatus ?? query.eventType ?? query.documentCategory ?? query.transactionType ?? query.role)
+  // Kunci query mengikuti nama filter metadata. Daftar nama filter yang
+  // di-hardcode sebelumnya melewatkan `stockStatus`, `rsvpStatus`, dan
+  // `_status`, sehingga memilih filter tidak mengubah hasil sama sekali.
+  const rawFilter = meta.filter ? first(query[meta.filter.name]) : ''
   const filterValues = rawFilter
     .split(',')
     .map((value) => value.trim())
@@ -176,6 +179,7 @@ export default async function CollectionListPage({ params, searchParams }: Props
             meta.filter.options.map((option) => [
               option,
               meta.filter!.name === 'status' ||
+              meta.filter!.name === '_status' ||
               meta.filter!.name === 'approvalStatus' ||
               meta.filter!.name === 'billingStatus'
                 ? statusLabel(option, context.locale)
@@ -192,7 +196,11 @@ export default async function CollectionListPage({ params, searchParams }: Props
       singular={meta.singular}
       slug={slug}
       sort={sort}
-      statusOptions={meta.filter?.name === 'status' ? meta.filter.options : undefined}
+      statusOptions={
+        meta.filter?.name === 'status' || meta.filter?.name === '_status'
+          ? meta.filter.options
+          : undefined
+      }
       totalDocs={totalDocs}
       totalPages={totalPages}
     />

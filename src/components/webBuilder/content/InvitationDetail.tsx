@@ -99,7 +99,10 @@ export default function InvitationDetail({ data }: { data: InvitationContentData
 
   return (
     <>
-      <InvitationViewTracker invitationKey={data.context.key} enabled={!data.isPreview} />
+      <InvitationViewTracker
+        invitationKey={data.context.key}
+        enabled={!data.isPreview && !data.isGeneric}
+      />
 
       {gate ? (
         <InvitationExperience
