@@ -59,6 +59,7 @@ export default async function DashboardSiteSettingsPage() {
         saveAction={saveDocumentAction}
         singular={translate(context.locale, 'dashboard.nav.items.siteSettings')}
         slug="tenants"
+        timeZone={context.timeZone}
       />
     </div>
   )

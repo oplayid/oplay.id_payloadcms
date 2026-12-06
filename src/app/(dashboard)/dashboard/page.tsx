@@ -24,6 +24,7 @@ import Link from 'next/link'
 import { getChildTenantOverview } from '@/lib/dashboard/childTenants'
 import type { DashboardTenantContext } from '@/lib/dashboardCrud'
 import { getMessages, translate, type MessageKey } from '@/i18n/messages'
+import { resolveTenantTimezone, zonedHour } from '@/lib/datetime'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { fieldLabel, relationLabel, serviceModuleLabel } from '@/lib/legal/dashboard'
 import { formatDateID, formatIDR, statusLabel } from '@/lib/legal/formatters'
@@ -89,8 +90,8 @@ function intlLocale(locale: unknown): string {
   return locale === 'en' ? 'en-US' : 'id-ID'
 }
 
-function greeting(locale: unknown): string {
-  const hour = new Date().getHours()
+function greeting(locale: unknown, timeZone?: string): string {
+  const hour = zonedHour(new Date(), timeZone)
   if (hour < 11) return translate(locale, 'dashboard.home.greeting.morning')
   if (hour < 15) return translate(locale, 'dashboard.home.greeting.afternoon')
   if (hour < 18) return translate(locale, 'dashboard.home.greeting.lateAfternoon')
@@ -129,7 +130,8 @@ async function findDashboardDocs(
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await requireInternalUser()
-  const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
+  const { payload, context, enabledModules, tenant } = await getUnifiedDashboardContext(user)
+  const timeZone = resolveTenantTimezone(tenant)
   const messages = getMessages(context.locale)
   const t = (key: MessageKey, variables?: Record<string, string | number>) =>
     translate(context.locale, key, variables)
@@ -456,10 +458,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         return {
           id: String(docket.id),
           title: String(docket.title ?? t('dashboard.home.tabs.eventFallback')),
-          subtitle: `${relationLabel(docket.matter, context.locale)} · ${date.toLocaleTimeString(intlLocale(context.locale), { hour: '2-digit', minute: '2-digit' })}`,
+          subtitle: `${relationLabel(docket.matter, context.locale)} · ${date.toLocaleTimeString(intlLocale(context.locale), { hour: '2-digit', minute: '2-digit', timeZone })}`,
           meta: Number.isNaN(date.getTime())
             ? messages.common.empty
-            : date.toLocaleDateString(intlLocale(context.locale), { day: '2-digit', month: 'short' }),
+            : date.toLocaleDateString(intlLocale(context.locale), { day: '2-digit', month: 'short', timeZone }),
           status: String(docket.eventType ?? ''),
           statusLabel: statusLabel(String(docket.eventType ?? ''), context.locale),
           href: `/dashboard/collections/dockets/${docket.id}`,
@@ -476,7 +478,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       items: (matterResult?.docs ?? []).slice(0, 8).map((matter) => ({
         id: String(matter.id),
         title: String(matter.title ?? matter.matterNumber ?? t('dashboard.home.tabs.matterFallback')),
-        subtitle: `${relationLabel(matter.client, context.locale)} · ${formatDateID(matter.updatedAt, context.locale)}`,
+        subtitle: `${relationLabel(matter.client, context.locale)} · ${formatDateID(matter.updatedAt, context.locale, timeZone)}`,
         meta: String(matter.matterNumber ?? '').slice(0, 4) || t('dashboard.home.matterCode'),
         status: String(matter.status ?? ''),
         statusLabel: statusLabel(String(matter.status ?? ''), context.locale),
@@ -493,7 +495,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       items: (recentInquiries?.docs ?? []).map((inquiry) => ({
         id: String(inquiry.id),
         title: String(inquiry.customerName ?? inquiry.id),
-        subtitle: `${String(inquiry.customerPhone ?? '')} · ${formatDateID(inquiry.createdAt, context.locale)}`,
+        subtitle: `${String(inquiry.customerPhone ?? '')} · ${formatDateID(inquiry.createdAt, context.locale, timeZone)}`,
         meta: t('dashboard.home.inquiryCode'),
         status: String(inquiry.status ?? ''),
         statusLabel: statusLabel(String(inquiry.status ?? ''), context.locale),
@@ -517,7 +519,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       items: webRecent.map(({ doc, slug }) => ({
         id: String(doc.id),
         title: String(doc.title ?? doc.id),
-        subtitle: `${t(slug === 'pages' ? 'dashboard.nav.items.pages' : 'dashboard.nav.items.posts')} · ${formatDateID(doc.updatedAt, context.locale)}`,
+        subtitle: `${t(slug === 'pages' ? 'dashboard.nav.items.pages' : 'dashboard.nav.items.posts')} · ${formatDateID(doc.updatedAt, context.locale, timeZone)}`,
         meta: slug === 'pages' ? 'PG' : 'PS',
         status: String(doc._status ?? slug),
         statusLabel:
@@ -566,12 +568,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             {new Intl.DateTimeFormat(intlLocale(context.locale), {
               day: 'numeric',
               month: 'long',
+              timeZone,
               year: 'numeric',
               weekday: 'long',
             }).format(now)}
           </p>
           <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">
-            {greeting(context.locale)}, {user.name?.split(' ')[0] ?? t('dashboard.home.colleague')}
+            {greeting(context.locale, timeZone)}, {user.name?.split(' ')[0] ?? t('dashboard.home.colleague')}
           </h2>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             {roleLabel} ·{' '}
@@ -763,7 +766,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                 <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {taskDocs.slice(0, 3).map((task) => (
                     <QuickTaskItem
-                      dueDate={formatDateID(task.dueDate, context.locale)}
+                      dueDate={formatDateID(task.dueDate, context.locale, timeZone)}
                       id={String(task.id)}
                       key={task.id}
                       matter={relationLabel(task.matter, context.locale)}

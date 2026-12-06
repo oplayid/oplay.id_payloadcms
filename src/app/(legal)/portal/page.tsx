@@ -7,6 +7,7 @@ import {
   getClientInvoices,
   getClientMatters,
   requireClientUser,
+  resolveUserTimezone,
 } from '@/lib/legal/auth'
 import { badgeTone, relationLabel } from '@/lib/legal/dashboard'
 import {
@@ -47,6 +48,7 @@ const ACTIVE_STATUSES = ['conflict_check', 'open', 'on_hold']
 export default async function PortalPage() {
   const user = await requireClientUser()
   const locale = await getServerAppLocale()
+  const timeZone = await resolveUserTimezone(user)
   const [mattersResult, docketsResult, invoicesResult] = await Promise.all([
     getClientMatters(user, locale),
     getClientDockets(user, locale),
@@ -183,7 +185,7 @@ export default async function PortalPage() {
                       </div>
                       <p className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
                         {text(matter.matterNumber)} · {matterTypeLabel(matter.matterType, locale)} ·{' '}
-                        {formatDateID(matter.updatedAt ?? matter.createdAt, locale)}
+                        {formatDateID(matter.updatedAt ?? matter.createdAt, locale, timeZone)}
                       </p>
                     </Link>
                   </li>
@@ -209,7 +211,7 @@ export default async function PortalPage() {
                   <li className="py-2.5 first:pt-0 last:pb-0" key={docket.id}>
                     <p className="truncate text-sm font-medium">{text(docket.title)}</p>
                     <p className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                      {formatDateTimeID(docket.startDateTime, locale)} ·{' '}
+                      {formatDateTimeID(docket.startDateTime, locale, timeZone)} ·{' '}
                       {relationLabel(docket.matter, locale)}
                     </p>
                     {text(docket.location) && (
@@ -266,7 +268,7 @@ export default async function PortalPage() {
                         {relationLabel(invoice.matter, locale)}
                       </td>
                       <td className="py-2.5 text-zinc-500 dark:text-zinc-400 tabular-nums">
-                        {formatDateID(invoice.dueDate, locale)}
+                        {formatDateID(invoice.dueDate, locale, timeZone)}
                       </td>
                       <td className="py-2.5">
                         <span

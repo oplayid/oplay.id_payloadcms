@@ -47,6 +47,7 @@ export default async function EditDocumentPage({ params }: Props) {
       singular={meta.singular}
       slug={slug}
       tenantAccessOptions={tenantAccessOptions}
+      timeZone={context.timeZone}
     />
   )
 }

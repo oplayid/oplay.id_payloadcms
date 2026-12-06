@@ -2,6 +2,12 @@ import { notFound } from 'next/navigation'
 
 import { canAccessService, isLegalInternRole } from '@/access/legal/roles'
 import { translate } from '@/i18n/messages'
+import {
+  resolveTenantTimezone,
+  startOfMonthInTimezone,
+  startOfNextMonthInTimezone,
+  todayKeyInTimezone,
+} from '@/lib/datetime'
 import { getPayloadClient, requireInternalUser } from '@/lib/legal/auth'
 import { relationLabel } from '@/lib/legal/dashboard'
 import { statusLabel } from '@/lib/legal/formatters'
@@ -21,7 +27,8 @@ function first(value: string | string[] | undefined): string {
 
 export default async function CalendarPage({ searchParams }: Props) {
   const user = await requireInternalUser()
-  const { context, enabledModules } = await getUnifiedDashboardContext(user)
+  const { context, enabledModules, tenant } = await getUnifiedDashboardContext(user)
+  const timeZone = resolveTenantTimezone(tenant)
   const canViewCalendar =
     canAccessService(user, 'legal-cases', context.tenantID, context.branchID) ||
     isLegalInternRole(user, context.tenantID, context.branchID)
@@ -34,14 +41,13 @@ export default async function CalendarPage({ searchParams }: Props) {
 
   const payload = await getPayloadClient()
   const now = new Date()
+  const today = todayKeyInTimezone(timeZone, now)
   const requested = first((await searchParams).month)
-  const month = /^\d{4}-\d{2}$/.test(requested)
-    ? requested
-    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const month = /^\d{4}-\d{2}$/.test(requested) ? requested : today.slice(0, 7)
 
   const [year, monthNumber] = month.split('-').map(Number)
-  const from = new Date(year, monthNumber - 1, 1)
-  const to = new Date(year, monthNumber, 1)
+  const from = startOfMonthInTimezone(year, monthNumber, timeZone)
+  const to = startOfNextMonthInTimezone(year, monthNumber, timeZone)
 
   const result = await payload.find({
     collection: 'dockets',
@@ -80,7 +86,8 @@ export default async function CalendarPage({ searchParams }: Props) {
     <CalendarView
       events={events}
       month={month}
-      today={`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`}
+      timeZone={timeZone}
+      today={today}
     />
   )
 }

@@ -43,6 +43,7 @@ export default async function NewDocumentPage({ params }: { params: Promise<{ sl
       singular={meta.singular}
       slug={slug}
       tenantAccessOptions={tenantAccessOptions}
+      timeZone={context.timeZone}
     />
   )
 }

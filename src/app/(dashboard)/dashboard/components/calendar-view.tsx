@@ -8,6 +8,7 @@ import { useMemo, useState, useTransition } from 'react'
 import { Button } from '@/components/ui/Button'
 import { getMessages, translate } from '@/i18n/messages'
 import { useAppLocale } from '@/i18n/useAppLocale'
+import { dateKeyInTimezone, normalizeTimezone } from '@/lib/datetime'
 import { badgeTone } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -22,32 +23,31 @@ export type CalendarEvent = {
   typeLabel: string
 }
 
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
-
 export function CalendarView({
   events,
   month,
+  timeZone,
   today,
 }: {
   events: CalendarEvent[]
   month: string
+  timeZone?: string
   today: string
 }) {
   const router = useRouter()
   const locale = useAppLocale()
   const dayNames = getMessages(locale).dashboard.calendar.dayNames
   const dateLocale = locale === 'en' ? 'en-US' : 'id-ID'
+  const zone = normalizeTimezone(timeZone)
   const pathname = usePathname()
   const [pending, startTransition] = useTransition()
   const [selected, setSelected] = useState(today.slice(0, 10))
 
   const { cells, label } = useMemo(() => {
     const [year, monthNumber] = month.split('-').map(Number)
-    const first = new Date(year, monthNumber - 1, 1)
-    const daysInMonth = new Date(year, monthNumber, 0).getDate()
-    const offset = (first.getDay() + 6) % 7 // Senin sebagai hari pertama
+    const first = new Date(Date.UTC(year, monthNumber - 1, 1))
+    const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+    const offset = (first.getUTCDay() + 6) % 7 // Senin sebagai hari pertama
     const result: Array<number | null> = [...Array(offset).fill(null)]
     for (let day = 1; day <= daysInMonth; day += 1) result.push(day)
     while (result.length % 7 !== 0) result.push(null)
@@ -56,6 +56,7 @@ export function CalendarView({
       cells: result,
       label: new Intl.DateTimeFormat(dateLocale, {
         month: 'long',
+        timeZone: 'UTC',
         year: 'numeric',
       }).format(first),
     }
@@ -64,19 +65,21 @@ export function CalendarView({
   const byDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {}
     for (const event of events) {
-      const day = event.time.slice(0, 10)
+      const day = dateKeyInTimezone(event.time, zone)
+      if (!day) continue
       map[day] = [...(map[day] ?? []), event]
     }
     return map
-  }, [events])
+  }, [events, zone])
 
   const selectedEvents = byDay[selected] ?? []
 
   function changeMonth(delta: number) {
     const [year, monthNumber] = month.split('-').map(Number)
-    const next = new Date(year, monthNumber - 1 + delta, 1)
-    setSelected(monthKey(next) === today.slice(0, 7) ? today.slice(0, 10) : monthKey(next))
-    startTransition(() => router.replace(`${pathname}?month=${monthKey(next)}`))
+    const next = new Date(Date.UTC(year, monthNumber - 1 + delta, 1))
+    const nextKey = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`
+    setSelected(nextKey === today.slice(0, 7) ? today.slice(0, 10) : `${nextKey}-01`)
+    startTransition(() => router.replace(`${pathname}?month=${nextKey}`))
   }
 
   return (
@@ -166,9 +169,10 @@ export function CalendarView({
               {translate(locale, 'dashboard.calendar.selectedSchedule')}
             </p>
             <h3 className="mt-1 text-lg font-semibold capitalize">
-              {new Date(`${selected}T00:00:00`).toLocaleDateString(dateLocale, {
+              {new Date(`${selected}T00:00:00Z`).toLocaleDateString(dateLocale, {
                 day: 'numeric',
                 month: 'long',
+                timeZone: 'UTC',
                 year: 'numeric',
                 weekday: 'long',
               })}
@@ -196,7 +200,13 @@ export function CalendarView({
                   </div>
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
-                    {event.time.slice(11, 16) || translate(locale, 'dashboard.collection.timeUnset')}
+                    {event.time
+                      ? new Date(event.time).toLocaleTimeString(dateLocale, {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: zone,
+                        })
+                      : translate(locale, 'dashboard.collection.timeUnset')}
                   </p>
                   {event.matter !== '—' && (
                     <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">

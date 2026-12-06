@@ -142,6 +142,17 @@ export default buildConfig({
     importMap: {
       baseDir: path.resolve(dirname),
     },
+    // Zona waktu yang bisa dipilih di admin. Field tanggal tetap mengikuti
+    // zona browser kecuali field diberi `timezone: true`; ini jadi acuan
+    // default dan daftar pilihan yang relevan untuk Indonesia.
+    timezones: {
+      defaultTimezone: 'Asia/Jakarta',
+      supportedTimezones: [
+        { label: 'WIB — Asia/Jakarta', value: 'Asia/Jakarta' },
+        { label: 'WITA — Asia/Makassar', value: 'Asia/Makassar' },
+        { label: 'WIT — Asia/Jayapura', value: 'Asia/Jayapura' },
+      ],
+    },
     components: {
       afterLogin: ['@/components/admin/PocketIDButton'],
     },

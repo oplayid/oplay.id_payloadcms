@@ -1,4 +1,5 @@
 import type { CollectionBeforeChangeHook } from 'payload'
+import { zonedYear } from '@/lib/datetime'
 import { withSequenceLock } from './numberSequence'
 
 const PREFIXES: Record<string, string> = {
@@ -32,7 +33,7 @@ export const generateMatterNumber: CollectionBeforeChangeHook = async ({
   if (data?.matterNumber) return data
 
   const prefix = PREFIXES[String(data?.matterType ?? '')] ?? 'CORP'
-  const year = new Date().getFullYear()
+  const year = zonedYear(new Date())
 
   data.matterNumber = await withSequenceLock(`matter:${prefix}:${year}`, async () => {
     const result = await req.payload.count({

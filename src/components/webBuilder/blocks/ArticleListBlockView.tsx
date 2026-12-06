@@ -57,7 +57,7 @@ function hrefFor(article: ArticleItem, siteContext: BlockSiteContext): string {
 }
 
 function dateOf(article: ArticleItem, siteContext: BlockSiteContext): string | null {
-  return formatLongDate(article.publishedAt, siteContext.locale)
+  return formatLongDate(article.publishedAt, siteContext.locale, siteContext.timeZone)
 }
 
 function Cover({

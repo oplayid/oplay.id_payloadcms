@@ -8,6 +8,7 @@ export type BlockSiteContext = {
   tenantID: string
   basePath: string
   locale: Locale
+  timeZone?: string
 }
 
 export type BlockComponent = React.ComponentType<any>
@@ -20,6 +21,7 @@ export type CanvasLayoutData = {
   locale?: Locale
   layoutMode?: 'inherit' | 'canvas' | 'bare'
   tenantID?: string
+  timeZone?: string
   invitation?: InvitationBlockContext
 }
 
@@ -86,6 +88,7 @@ export default function CanvasRenderer({
         tenantID: layoutData.tenantID,
         basePath: layoutData.basePath || '',
         locale: layoutData.locale || 'id',
+        timeZone: layoutData.timeZone,
       }
     : undefined
 

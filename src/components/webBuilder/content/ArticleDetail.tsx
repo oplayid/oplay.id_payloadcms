@@ -42,8 +42,16 @@ export default function ArticleDetail({ data }: { data: RoutableContentData }) {
     : []
   const cover = doc.cover as MediaLike
   const coverUrl = mediaUrl(cover, 'hero')
-  const publishedAt = formatLongDate(doc.publishedAt as string | undefined, locale)
-  const updatedAt = formatLongDate(doc.updatedAt as string | undefined, locale)
+  const publishedAt = formatLongDate(
+    doc.publishedAt as string | undefined,
+    locale,
+    data.tenant.whiteLabel?.timezone,
+  )
+  const updatedAt = formatLongDate(
+    doc.updatedAt as string | undefined,
+    locale,
+    data.tenant.whiteLabel?.timezone,
+  )
   const readingMinutes = countReadingMinutes(doc.content)
   const listingHref = siteHref(
     getRoutableListingPath(data.collection),

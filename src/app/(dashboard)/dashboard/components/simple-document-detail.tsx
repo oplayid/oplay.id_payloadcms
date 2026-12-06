@@ -13,7 +13,12 @@ import { getServerAppLocale } from '@/lib/serverLocale'
 
 import type { DashboardFieldView } from '@/lib/dashboardCrud'
 
-function renderValue(field: DashboardFieldView, value: unknown, locale: AppLocale): ReactNode {
+function renderValue(
+  field: DashboardFieldView,
+  value: unknown,
+  locale: AppLocale,
+  timeZone?: string,
+): ReactNode {
   if (value === null || value === undefined || value === '') {
     return <span className="text-muted-foreground">{getMessages(locale).common.empty}</span>
   }
@@ -45,7 +50,7 @@ function renderValue(field: DashboardFieldView, value: unknown, locale: AppLocal
       </div>
     )
   }
-  if (field.type === 'date') return <span>{formatDateID(String(value), locale)}</span>
+  if (field.type === 'date') return <span>{formatDateID(String(value), locale, timeZone)}</span>
   if (field.type === 'number') return <span>{formatIDR(Number(value), locale)}</span>
   if (['json', 'richText', 'point', 'advanced'].includes(field.type)) {
     const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
@@ -68,6 +73,7 @@ export async function SimpleDocumentDetail({
   listHref,
   locale,
   singular,
+  timeZone,
   title,
 }: {
   canEdit: boolean
@@ -78,6 +84,7 @@ export async function SimpleDocumentDetail({
   listHref: string
   locale?: AppLocale
   singular: string
+  timeZone?: string
   title: string
 }) {
   const activeLocale = locale ?? (await getServerAppLocale())
@@ -113,7 +120,7 @@ export async function SimpleDocumentDetail({
           {visible.map((field) => (
             <div className="space-y-1.5" key={field.name}>
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{field.label}</p>
-              <div className="text-sm">{renderValue(field, getNestedValue(doc, field.name), activeLocale)}</div>
+              <div className="text-sm">{renderValue(field, getNestedValue(doc, field.name), activeLocale, timeZone)}</div>
             </div>
           ))}
           {visible.length === 0 && (

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 
 import { canRequestManageMatters } from '@/access/legal/roles'
 import { getMessages, translate } from '@/i18n/messages'
+import { resolveTenantTimezone } from '@/lib/datetime'
 import { findDashboardDocumentByID } from '@/lib/dashboardCrud'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { badgeTone, fieldLabel, relationLabel } from '@/lib/legal/dashboard'
@@ -48,7 +49,12 @@ function entityId(value: unknown): string | null {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : null
 }
 
-function renderValue(field: any, value: unknown, locale: string | null | undefined): ReactNode {
+function renderValue(
+  field: any,
+  value: unknown,
+  locale: string | null | undefined,
+  timeZone: string,
+): ReactNode {
   const messages = getMessages(locale)
   if (value === null || value === undefined || value === '') {
     return <span className="text-muted-foreground">{messages.common.empty}</span>
@@ -84,8 +90,8 @@ function renderValue(field: any, value: unknown, locale: string | null | undefin
     return (
       <span>
         {isDateField(field.name)
-          ? formatDateTimeID(value as string, locale)
-          : formatDateID(value as string, locale)}
+          ? formatDateTimeID(value as string, locale, timeZone)
+          : formatDateID(value as string, locale, timeZone)}
       </span>
     )
   }
@@ -136,7 +142,8 @@ export default async function DocumentDetailPage({ params }: Props) {
   if (!slug) notFound()
 
   const user = await requireInternalUser()
-  const { payload, context, enabledModules } = await getUnifiedDashboardContext(user)
+  const { payload, context, enabledModules, tenant } = await getUnifiedDashboardContext(user)
+  const timeZone = resolveTenantTimezone(tenant)
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) notFound()
   const messages = getMessages(context.locale)
   const meta = getLocalizedCollectionMeta(slug, context.locale)
@@ -259,7 +266,7 @@ export default async function DocumentDetailPage({ params }: Props) {
             {fields.map((field) => (
               <div className="space-y-1.5" key={field.name}>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{field.label}</p>
-                <div className="text-sm">{renderValue(field, doc[field.name], context.locale)}</div>
+                <div className="text-sm">{renderValue(field, doc[field.name], context.locale, timeZone)}</div>
               </div>
             ))}
             {uploadUrl && (
@@ -284,11 +291,11 @@ export default async function DocumentDetailPage({ params }: Props) {
             <CardContent className="space-y-3 text-sm">
               <div className="flex justify-between gap-3">
                 <span className="text-muted-foreground">{messages.dashboard.detail.createdAt}</span>
-                <span>{formatDateTimeID(doc.createdAt, context.locale)}</span>
+                <span>{formatDateTimeID(doc.createdAt, context.locale, timeZone)}</span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-muted-foreground">{messages.dashboard.detail.updatedAt}</span>
-                <span>{formatDateTimeID(doc.updatedAt, context.locale)}</span>
+                <span>{formatDateTimeID(doc.updatedAt, context.locale, timeZone)}</span>
               </div>
               {entityId(doc.matter) && (
                 <div className="flex flex-col gap-1 border-t border-border pt-3">
@@ -326,7 +333,7 @@ export default async function DocumentDetailPage({ params }: Props) {
                     <li className="flex items-start gap-2 text-sm" key={version.id}>
                       <Clock3 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <div>
-                        <p className="font-medium">{formatDateTimeID(version.createdAt, context.locale)}</p>
+                        <p className="font-medium">{formatDateTimeID(version.createdAt, context.locale, timeZone)}</p>
                         <p className="text-xs text-muted-foreground">
                           {translate(context.locale, 'dashboard.detail.versionLine', {
                             number: version.version ?? messages.common.empty,

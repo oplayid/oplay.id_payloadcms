@@ -4,7 +4,9 @@ import type { CollectionSlug } from 'payload'
 
 import { normalizeAppLocale } from '@/i18n/locales'
 import { translate } from '@/i18n/messages'
+import { resolveTenantTimezone } from '@/lib/datetime'
 import { isSmtpEmailConfigured } from '@/lib/email'
+import { formatDateTimeID } from '@/lib/legal/formatters'
 import { hasCronBearer } from '@/lib/platform/jobAccess'
 import { resolveTenantEmailIdentity } from '@/lib/platform/tenantEmail'
 
@@ -51,6 +53,19 @@ const asDate = (value: unknown): Date | null => {
     return Number.isNaN(date.getTime()) ? null : date
   }
   return null
+}
+
+/** Singkatan zona (WIB/WITA/WIT) untuk melengkapi jam di email. */
+const timezoneLabel = (date: Date, timeZone: string, locale: string): string => {
+  try {
+    const parts = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'id-ID', {
+      timeZone,
+      timeZoneName: 'short',
+    }).formatToParts(date)
+    return parts.find((part) => part.type === 'timeZoneName')?.value ?? ''
+  } catch {
+    return ''
+  }
 }
 
 /**
@@ -157,6 +172,13 @@ export async function GET(request: Request): Promise<Response> {
 
       if (recipients.length > 0 && startsAt && emailConfigured) {
         const identity = await resolveTenantEmailIdentity(payload, docket.tenant)
+        const timeZone = resolveTenantTimezone(docket.tenant)
+        const startsAtText = [
+          formatDateTimeID(startsAt, locale, timeZone),
+          timezoneLabel(startsAt, timeZone, locale),
+        ]
+          .filter(Boolean)
+          .join(' ')
         try {
           await payload.sendEmail({
             ...(identity ? { from: identity.from, replyTo: identity.replyTo } : {}),
@@ -167,7 +189,7 @@ export async function GET(request: Request): Promise<Response> {
             text: [
               `${translate(locale, 'email.docket.matterLabel')}: ${matterTitle || matterId || '-'}`,
               `${translate(locale, 'email.docket.eventLabel')}: ${title || '-'}`,
-              `${translate(locale, 'email.docket.startsAtLabel')}: ${startsAt.toISOString()}`,
+              `${translate(locale, 'email.docket.startsAtLabel')}: ${startsAtText}`,
               `${translate(locale, 'email.docket.timeRemainingLabel')}: ${hoursUntil} ${translate(locale, 'email.docket.hoursUnit')}`,
             ].join('\n'),
           })

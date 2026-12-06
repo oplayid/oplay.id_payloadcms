@@ -1,9 +1,14 @@
 import { normalizeAppLocale } from '@/i18n/locales'
 import { getMessages } from '@/i18n/messages'
+import {
+  isDateOnlyValue,
+  normalizeTimezone,
+  parseDateValue,
+  type DateInput,
+} from '@/lib/datetime'
 
 import { fieldLabel } from './dashboard'
 
-type DateInput = string | number | Date | null | undefined
 type LocaleLike = string | null | undefined
 
 function empty(locale?: LocaleLike): string {
@@ -14,26 +19,12 @@ function intlLocale(locale?: LocaleLike): string {
   return normalizeAppLocale(locale) === 'en' ? 'en-US' : 'id-ID'
 }
 
-function toDate(value: DateInput): Date | null {
-  if (value === null || value === undefined) return null
-
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value
-  }
-
-  if (typeof value === 'number') {
-    const date = new Date(value)
-    return Number.isNaN(date.getTime()) ? null : date
-  }
-
-  const text = value.trim()
-  if (!text) return null
-
-  // Tanggal tanpa waktu (YYYY-MM-DD) sebaiknya tidak bergeser karena timezone.
-  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(text)
-  const date = new Date(isDateOnly ? `${text}T00:00:00` : text)
-
-  return Number.isNaN(date.getTime()) ? null : date
+/**
+ * Tanggal tanpa jam selalu diformat dalam UTC agar tanggal kalender tidak
+ * bergeser; tanggal + jam memakai zona tenant (fallback `Asia/Jakarta`).
+ */
+function displayTimezone(value: DateInput, timeZone?: string): string {
+  return isDateOnlyValue(value) ? 'UTC' : normalizeTimezone(timeZone)
 }
 
 export function formatIDR(value?: number | string | null, locale?: LocaleLike): string {
@@ -47,19 +38,20 @@ export function formatIDR(value?: number | string | null, locale?: LocaleLike): 
   }).format(amount)
 }
 
-export function formatDateID(value?: DateInput, locale?: LocaleLike): string {
-  const date = toDate(value)
+export function formatDateID(value?: DateInput, locale?: LocaleLike, timeZone?: string): string {
+  const date = parseDateValue(value)
   if (!date) return empty(locale)
 
   return new Intl.DateTimeFormat(intlLocale(locale), {
     day: '2-digit',
     month: 'long',
+    timeZone: displayTimezone(value, timeZone),
     year: 'numeric',
   }).format(date)
 }
 
-export function formatDateTimeID(value?: DateInput, locale?: LocaleLike): string {
-  const date = toDate(value)
+export function formatDateTimeID(value?: DateInput, locale?: LocaleLike, timeZone?: string): string {
+  const date = parseDateValue(value)
   if (!date) return empty(locale)
 
   return new Intl.DateTimeFormat(intlLocale(locale), {
@@ -68,6 +60,7 @@ export function formatDateTimeID(value?: DateInput, locale?: LocaleLike): string
     hour12: false,
     minute: '2-digit',
     month: 'long',
+    timeZone: displayTimezone(value, timeZone),
     year: 'numeric',
   }).format(date)
 }

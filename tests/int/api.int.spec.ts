@@ -82,6 +82,7 @@ describe('dashboard CRUD hardening', () => {
     locale: 'id',
     req: {},
     tenantID: 'tenant-a',
+    timeZone: 'Asia/Jakarta',
     ...overrides,
   })
 

@@ -18,6 +18,12 @@ import {
   normalizeDashboardLocale,
   type DashboardLocale,
 } from '@/lib/dashboardLocale'
+import {
+  dateOnlyToPayloadISOString,
+  isDateTimeFieldName,
+  resolveTenantTimezone,
+  zonedInputToISOString,
+} from '@/lib/datetime'
 import { translate } from '@/i18n/messages'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { syncUserAccessRows } from '@/lib/platform/membershipMirror'
@@ -86,6 +92,8 @@ export type DashboardTenantContext = {
   blocked: boolean
   /** Locale yang dipakai untuk baca/tulis Local API dashboard. */
   locale: DashboardLocale
+  /** Zona waktu tenant (fallback `Asia/Jakarta`) untuk input tanggal/jam. */
+  timeZone: string
   req: Partial<PayloadRequest>
 }
 
@@ -524,6 +532,7 @@ export function coerceFieldValue(
   field: DashboardFieldView,
   raw: unknown,
   fieldName = field.name,
+  timeZone?: string,
 ): unknown {
   if (fieldName === '__file') return undefined
 
@@ -577,7 +586,7 @@ export function coerceFieldValue(
           if (nested.system || nested.readOnly || nested.name === '__file') continue
           const nestedValue = getNestedValue(original, nested.name)
           if (nestedValue === undefined) continue
-          const coerced = coerceFieldValue(nested, nestedValue, nested.name)
+          const coerced = coerceFieldValue(nested, nestedValue, nested.name, timeZone)
           if (coerced === undefined) {
             deleteNestedValue(clean, nested.name)
             continue
@@ -612,7 +621,7 @@ export function coerceFieldValue(
           if (nested.system || nested.readOnly || nested.name === '__file') continue
           const nestedValue = getNestedValue(original, nested.name)
           if (nestedValue === undefined) continue
-          const coerced = coerceFieldValue(nested, nestedValue, nested.name)
+          const coerced = coerceFieldValue(nested, nestedValue, nested.name, timeZone)
           if (coerced === undefined) {
             deleteNestedValue(clean, nested.name)
             continue
@@ -668,8 +677,22 @@ export function coerceFieldValue(
       }
       return parsed
     }
-    case 'date':
-      return raw === '' ? null : raw
+    case 'date': {
+      if (raw === '' || raw === null || raw === undefined) return null
+      if (typeof raw !== 'string') return raw
+
+      const text = raw.trim()
+      if (!text) return null
+
+      // Nilai `datetime-local` dari form adalah waktu dinding pada zona tenant.
+      if (isDateTimeFieldName(field.name)) {
+        return zonedInputToISOString(text, timeZone) ?? text
+      }
+
+      // Tanggal tanpa jam disimpan sebagai 12:00Z (kanonik Payload dayOnly)
+      // agar tanggal tidak bergeser di zona mana pun.
+      return dateOnlyToPayloadISOString(text) ?? text
+    }
     default:
       return raw === '' ? null : raw
   }
@@ -687,6 +710,7 @@ function isEmpty(value: unknown): boolean {
 export function buildDashboardData(
   fields: DashboardFieldView[],
   values: Record<string, unknown>,
+  timeZone?: string,
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {}
 
@@ -694,7 +718,7 @@ export function buildDashboardData(
     if (field.system || field.readOnly || field.name === '__file') continue
     if (!(field.name in values)) continue
 
-    const value = coerceFieldValue(field, values[field.name])
+    const value = coerceFieldValue(field, values[field.name], field.name, timeZone)
     if (value === undefined) {
       if (field.required) throw new Error(`Kolom ${field.label} wajib diisi.`)
       continue
@@ -861,7 +885,14 @@ export async function getDashboardTenantContext(
   }
   requestHeaders.set('cookie', cookies.join('; '))
 
-  return { tenantID, branchID, blocked, locale, req: { headers: requestHeaders } }
+  return {
+    tenantID,
+    branchID,
+    blocked,
+    locale,
+    timeZone: resolveTenantTimezone(resolved?.tenant),
+    req: { headers: requestHeaders },
+  }
 }
 
 /**
@@ -1006,7 +1037,7 @@ export async function saveDashboardDocument({
 
   let data: Record<string, unknown>
   try {
-    data = buildDashboardData(fields, values)
+    data = buildDashboardData(fields, values, context.timeZone)
   } catch (error) {
     return {
       ok: false,

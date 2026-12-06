@@ -2,6 +2,7 @@
 
 import { AutoLinkNode, LinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
 import {
+  INSERT_CHECK_LIST_COMMAND,
   INSERT_ORDERED_LIST_COMMAND,
   INSERT_UNORDERED_LIST_COMMAND,
   ListItemNode,
@@ -10,6 +11,10 @@ import {
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
+import {
+  DecoratorBlockNode,
+  type SerializedDecoratorBlockNode,
+} from '@lexical/react/LexicalDecoratorBlockNode'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
@@ -19,129 +24,161 @@ import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { $setBlocksType } from '@lexical/selection'
 import {
   $createHeadingNode,
+  $createQuoteNode,
   $isHeadingNode,
+  $isQuoteNode,
   HeadingNode,
   QuoteNode,
+  type HeadingTagType,
 } from '@lexical/rich-text'
 import {
   $createParagraphNode,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
   FORMAT_TEXT_COMMAND,
+  INDENT_CONTENT_COMMAND,
+  OUTDENT_CONTENT_COMMAND,
   type EditorState,
+  type ElementFormatType,
+  type NodeKey,
+  type SerializedLexicalNode,
 } from 'lexical'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/Button'
 import { translate } from '@/i18n/messages'
 import { useAppLocale } from '@/i18n/useAppLocale'
+import {
+  HEADING_TAGS,
+  PRESERVED_NODE_TYPES,
+  collectPreservedNodeTypes,
+  hasUnknownNodeTypes,
+  parseLexicalState,
+  sanitizeLexicalState,
+  type LexicalState,
+} from '@/lib/dashboard/lexicalState'
 
-type LexicalState = { root: Record<string, unknown> }
+type PassthroughJson = Record<string, unknown> & { type: string }
 
-const SUPPORTED_NODES = new Set([
-  'root',
-  'paragraph',
-  'text',
-  'heading',
-  'quote',
-  'list',
-  'listitem',
-  'link',
-  'autolink',
-])
+function passthroughDetail(type: string, json: Record<string, unknown>): string {
+  const rawValue = json.value
+  const id =
+    rawValue && typeof rawValue === 'object'
+      ? (rawValue as { id?: unknown }).id
+      : rawValue
 
-function textNode(text: string): Record<string, unknown> {
-  return {
-    type: 'text',
-    version: 1,
-    text,
-    format: 0,
-    style: '',
-    mode: 'normal',
-    detail: 0,
+  if (type === 'upload') return typeof id === 'string' ? id : ''
+  if (type === 'relationship') {
+    const relationTo = typeof json.relationTo === 'string' ? json.relationTo : ''
+    return [relationTo, typeof id === 'string' ? id : ''].filter(Boolean).join(' · ')
   }
-}
-
-function paragraphNode(children: Record<string, unknown>[] = []): Record<string, unknown> {
-  return {
-    type: 'paragraph',
-    version: 1,
-    children,
-    direction: null,
-    format: '',
-    indent: 0,
-    textFormat: 0,
-  }
-}
-
-function emptyState(): LexicalState {
-  return { root: paragraphNode([]) }
-}
-
-function parseState(value: unknown): LexicalState {
-  let source = value
-  if (typeof source === 'string' && source.trim()) {
-    try {
-      source = JSON.parse(source)
-    } catch {
-      return emptyState()
-    }
-  }
-  if (source && typeof source === 'object' && 'root' in (source as Record<string, unknown>)) {
-    return source as LexicalState
-  }
-  return emptyState()
-}
-
-function collectText(node: unknown): string {
-  if (!node || typeof node !== 'object') return ''
-  const record = node as Record<string, unknown>
-  if (record.type === 'text') return typeof record.text === 'string' ? record.text : ''
-  return Array.isArray(record.children) ? record.children.map(collectText).join('') : ''
+  return ''
 }
 
 /**
- * Editor dashboard hanya mendaftarkan node dasar. Node kustom (mis. upload atau
- * relationship) tidak boleh membuat form crash; teksnya tetap dipertahankan.
+ * Placeholder untuk node yang tidak dirender native oleh editor dashboard.
+ * Data aslinya disimpan apa adanya pada node passthrough.
  */
-function sanitizeNode(node: unknown): Record<string, unknown> | null {
-  if (!node || typeof node !== 'object') return null
-  const record = node as Record<string, unknown>
-  const type = typeof record.type === 'string' ? record.type : ''
-  const children = Array.isArray(record.children)
-    ? record.children.map(sanitizeNode).filter((entry): entry is Record<string, unknown> => Boolean(entry))
-    : []
+function PassthroughBlock({ type, json }: { type: string; json: Record<string, unknown> }) {
+  const locale = useAppLocale()
 
-  if (type === 'root') {
-    return { ...record, children: children.length > 0 ? children : [paragraphNode([])] }
+  if (type === 'horizontalrule') {
+    return <hr className="my-4 border-t border-border" />
   }
-  if (type === 'text') {
-    return { ...record, text: typeof record.text === 'string' ? record.text : '' }
-  }
-  if (!SUPPORTED_NODES.has(type)) {
-    const text = collectText(record)
-    return paragraphNode(text ? [textNode(text)] : [])
-  }
-  if (type === 'heading' && !['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(String(record.tag))) {
-    return paragraphNode(children)
-  }
-  return { ...record, children }
+
+  const label =
+    type === 'upload'
+      ? translate(locale, 'dashboard.form.lexical.embeddedImage')
+      : type === 'relationship'
+        ? translate(locale, 'dashboard.form.lexical.embeddedRelationship')
+        : translate(locale, 'dashboard.form.lexical.unknownBlock')
+  const detail = passthroughDetail(type, json)
+
+  return (
+    <div
+      className="my-2 select-none rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+      contentEditable={false}
+    >
+      <span className="font-medium text-foreground">{label}</span>
+      {detail ? <span className="ml-2 font-mono">{detail}</span> : null}
+      <span className="ml-2">· {translate(locale, 'dashboard.form.lexical.preserved')}</span>
+    </div>
+  )
 }
 
-function sanitizeState(value: unknown): LexicalState {
-  const parsed = parseState(value)
-  const root = sanitizeNode(parsed.root)
-  return { root: root ?? paragraphNode([]) }
+/**
+ * Node passthrough menyimpan seluruh JSON asli sehingga export ulang tidak
+ * menghilangkan data. Tipe dibuat dinamis agar node masa depan tetap aman.
+ */
+function createPassthroughNodeClass(nodeType: string) {
+  class DashboardPassthroughNode extends DecoratorBlockNode {
+    __json: PassthroughJson
+
+    constructor(json: PassthroughJson, format: ElementFormatType = '', key?: NodeKey) {
+      super(format, key)
+      this.__json = json
+    }
+
+    static getType(): string {
+      return nodeType
+    }
+
+    static clone(node: DashboardPassthroughNode): DashboardPassthroughNode {
+      return new DashboardPassthroughNode(node.__json, node.__format, node.__key)
+    }
+
+    static importJSON(
+      serialized: SerializedLexicalNode & Record<string, unknown>,
+    ): DashboardPassthroughNode {
+      const format = (serialized.format ?? '') as ElementFormatType
+      return new DashboardPassthroughNode({ ...serialized, type: nodeType }, format)
+    }
+
+    exportJSON(): SerializedDecoratorBlockNode {
+      return {
+        version: 1,
+        ...this.__json,
+        type: nodeType,
+      } as SerializedDecoratorBlockNode
+    }
+
+    decorate() {
+      return <PassthroughBlock json={this.__json} type={nodeType} />
+    }
+  }
+
+  return DashboardPassthroughNode
 }
 
-function hasUnsupportedNodes(value: unknown): boolean {
-  const visit = (node: unknown): boolean => {
-    if (!node || typeof node !== 'object') return false
-    const record = node as Record<string, unknown>
-    if (typeof record.type === 'string' && !SUPPORTED_NODES.has(record.type)) return true
-    return Array.isArray(record.children) && record.children.some(visit)
-  }
-  return visit(parseState(value).root)
+type PassthroughNodeClass = ReturnType<typeof createPassthroughNodeClass>
+
+const passthroughNodeCache = new Map<string, PassthroughNodeClass>()
+
+function getPassthroughNodeClass(type: string): PassthroughNodeClass {
+  const cached = passthroughNodeCache.get(type)
+  if (cached) return cached
+  const created = createPassthroughNodeClass(type)
+  passthroughNodeCache.set(type, created)
+  return created
+}
+
+function $createPreservedNode(type: string, json: Record<string, unknown> = {}) {
+  const NodeClass = getPassthroughNodeClass(type)
+  return new NodeClass({ ...json, type })
+}
+
+const NATIVE_NODES = [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, AutoLinkNode]
+
+function buildNodeClasses(state: LexicalState) {
+  const passthroughTypes = new Set<string>([
+    ...PRESERVED_NODE_TYPES,
+    ...collectPreservedNodeTypes(state),
+  ])
+  return [
+    ...NATIVE_NODES,
+    ...[...passthroughTypes].map((type) => getPassthroughNodeClass(type)),
+  ]
 }
 
 function ToolbarButton({
@@ -165,6 +202,52 @@ function ToolbarButton({
   )
 }
 
+function BlockTypeSelect() {
+  const [editor] = useLexicalComposerContext()
+  const locale = useAppLocale()
+  const [blockType, setBlockType] = useState('paragraph')
+
+  useEffect(() => {
+    return editor.registerUpdateListener(({ editorState }) => {
+      editorState.read(() => {
+        const selection = $getSelection()
+        if (!$isRangeSelection(selection)) return
+        const topLevel = selection.anchor.getNode().getTopLevelElement()
+        const next = $isHeadingNode(topLevel) ? topLevel.getTag() : 'paragraph'
+        setBlockType((current) => (current === next ? current : next))
+      })
+    })
+  }, [editor])
+
+  function applyBlockType(next: string) {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) return
+      $setBlocksType(selection, () =>
+        next === 'paragraph'
+          ? $createParagraphNode()
+          : $createHeadingNode(next as HeadingTagType),
+      )
+    })
+  }
+
+  return (
+    <select
+      aria-label={translate(locale, 'dashboard.form.lexical.blockStyle')}
+      className="h-8 rounded-md border border-input bg-white px-2 text-xs font-medium text-muted-foreground outline-none focus:border-ring"
+      onChange={(event) => applyBlockType(event.target.value)}
+      value={blockType}
+    >
+      <option value="paragraph">{translate(locale, 'dashboard.form.lexical.paragraph')}</option>
+      {HEADING_TAGS.map((tag) => (
+        <option key={tag} value={tag}>
+          {tag.toUpperCase()}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function EditorToolbar() {
   const [editor] = useLexicalComposerContext()
   const locale = useAppLocale()
@@ -176,9 +259,34 @@ function EditorToolbar() {
     setLinkURL('')
   }
 
+  function toggleQuote() {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) return
+      const isQuote = $isQuoteNode(selection.anchor.getNode().getTopLevelElement())
+      $setBlocksType(selection, () => (isQuote ? $createParagraphNode() : $createQuoteNode()))
+    })
+  }
+
+  function insertHorizontalRule() {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) return
+      const topLevel = selection.anchor.getNode().getTopLevelElement()
+      if (!$isElementNode(topLevel)) return
+
+      const rule = $createPreservedNode('horizontalrule', { version: 1 })
+      topLevel.insertAfter(rule)
+      const paragraph = $createParagraphNode()
+      rule.insertAfter(paragraph)
+      paragraph.selectStart()
+    })
+  }
+
   return (
     <div className="space-y-2 border-b border-border pb-2">
       <div className="flex flex-wrap items-center gap-1">
+        <BlockTypeSelect />
         <ToolbarButton
           label={translate(locale, 'dashboard.form.lexical.bold')}
           onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold')}
@@ -192,17 +300,16 @@ function EditorToolbar() {
           onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'underline')}
         />
         <ToolbarButton
-          label={translate(locale, 'dashboard.form.lexical.heading')}
-          onClick={() =>
-            editor.update(() => {
-              const selection = $getSelection()
-              if (!$isRangeSelection(selection)) return
-              $setBlocksType(selection, () => {
-                const element = selection.anchor.getNode().getTopLevelElement()
-                return $isHeadingNode(element) ? $createParagraphNode() : $createHeadingNode('h2')
-              })
-            })
-          }
+          label={translate(locale, 'dashboard.form.lexical.strikethrough')}
+          onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'strikethrough')}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.inlineCode')}
+          onClick={() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'code')}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.quote')}
+          onClick={toggleQuote}
         />
         <ToolbarButton
           label={translate(locale, 'dashboard.form.lexical.bulletList')}
@@ -211,6 +318,22 @@ function EditorToolbar() {
         <ToolbarButton
           label={translate(locale, 'dashboard.form.lexical.numberedList')}
           onClick={() => editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.checklist')}
+          onClick={() => editor.dispatchCommand(INSERT_CHECK_LIST_COMMAND, undefined)}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.horizontalRule')}
+          onClick={insertHorizontalRule}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.indent')}
+          onClick={() => editor.dispatchCommand(INDENT_CONTENT_COMMAND, undefined)}
+        />
+        <ToolbarButton
+          label={translate(locale, 'dashboard.form.lexical.outdent')}
+          onClick={() => editor.dispatchCommand(OUTDENT_CONTENT_COMMAND, undefined)}
         />
         <ToolbarButton
           label={translate(locale, 'dashboard.form.lexical.link')}
@@ -250,11 +373,13 @@ export function LexicalFieldEditor({
   onChange: (value: LexicalState) => void
 }) {
   const locale = useAppLocale()
-  const [initialState, setInitialState] = useState(() => sanitizeState(value))
-  const [lastEmitted, setLastEmitted] = useState(() => JSON.stringify(sanitizeState(value)))
+  const [initialState, setInitialState] = useState(() => sanitizeLexicalState(value))
+  const [lastEmitted, setLastEmitted] = useState(() => JSON.stringify(sanitizeLexicalState(value)))
   const [revision, setRevision] = useState(0)
-  const [jsonDraft, setJsonDraft] = useState(() => JSON.stringify(parseState(value), null, 2))
+  const [jsonDraft, setJsonDraft] = useState(() => JSON.stringify(parseLexicalState(value), null, 2))
   const [jsonError, setJsonError] = useState('')
+
+  const nodeClasses = useMemo(() => buildNodeClasses(initialState), [initialState])
 
   function applyJSON() {
     let parsed: unknown
@@ -269,11 +394,12 @@ export function LexicalFieldEditor({
       return
     }
 
-    setInitialState(parsed as LexicalState)
-    setLastEmitted(JSON.stringify(parsed))
+    const next = sanitizeLexicalState(parsed)
+    setInitialState(next)
+    setLastEmitted(JSON.stringify(next))
     setJsonError('')
     setRevision((current) => current + 1)
-    onChange(parsed as LexicalState)
+    onChange(next)
   }
 
   return (
@@ -282,7 +408,7 @@ export function LexicalFieldEditor({
         key={revision}
         initialConfig={{
           namespace: 'dashboard-rich-text',
-          nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, AutoLinkNode],
+          nodes: nodeClasses,
           onError: (error) => console.error('[dashboard] editor rich text:', error),
           editorState: JSON.stringify(initialState),
           theme: {
@@ -291,12 +417,16 @@ export function LexicalFieldEditor({
               bold: 'font-bold',
               italic: 'italic',
               underline: 'underline',
+              strikethrough: 'line-through',
               code: 'rounded bg-muted px-1 font-mono text-xs',
             },
             heading: {
               h1: 'mb-2 text-2xl font-bold',
               h2: 'mb-2 text-xl font-semibold',
               h3: 'mb-2 text-lg font-semibold',
+              h4: 'mb-2 text-base font-semibold',
+              h5: 'mb-2 text-sm font-semibold',
+              h6: 'mb-2 text-sm font-medium',
             },
             list: {
               ul: 'mb-2 list-disc pl-6',
@@ -340,7 +470,7 @@ export function LexicalFieldEditor({
         </div>
       </LexicalComposer>
 
-      {hasUnsupportedNodes(value) && (
+      {hasUnknownNodeTypes(value) && (
         <p className="text-xs text-amber-700">
           {translate(locale, 'dashboard.form.lexical.unsupported')}
         </p>
@@ -350,7 +480,7 @@ export function LexicalFieldEditor({
         className="rounded-md border border-border bg-muted/20 p-3 text-xs"
         onToggle={(event) => {
           if (event.currentTarget.open) {
-            setJsonDraft(JSON.stringify(parseState(value), null, 2))
+            setJsonDraft(JSON.stringify(parseLexicalState(value), null, 2))
             setJsonError('')
           }
         }}

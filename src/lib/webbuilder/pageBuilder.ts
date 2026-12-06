@@ -4,6 +4,7 @@ import { getPayload, type Where } from 'payload'
 import config from '@payload-config'
 import type { Page, Tenant } from '@/payload-types'
 import { relationID } from '@/lib/platform/ids'
+import { resolveTenantTimezone } from '@/lib/datetime'
 import { getThemeData } from './getTheme'
 import { themeRefValue } from './themeRef'
 import {
@@ -29,6 +30,8 @@ export type PageLayoutData = {
   tenant: Tenant
   /** ID tenant, dipakai blok yang perlu query konten tenant ini. */
   tenantID: string
+  /** Zona waktu tenant untuk format tanggal di blok publik. */
+  timeZone: string
   /** ID cabang dokumen, dipakai untuk membatasi preview grant bercakupan cabang. */
   branchID?: string | null
   site: SiteContext
@@ -305,6 +308,7 @@ export const getPageForRequest = cache(
       page,
       tenant,
       tenantID: tenant.id,
+      timeZone: resolveTenantTimezone(tenant),
       branchID: relationID(page.branch),
       site,
       theme,

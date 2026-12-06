@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation'
 import { getClientProfileId } from '@/access/legal/roles'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { translate } from '@/i18n/messages'
-import { getPayloadClient, requireClientUser } from '@/lib/legal/auth'
+import { getPayloadClient, requireClientUser, resolveUserTimezone } from '@/lib/legal/auth'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import {
   formatDateID,
@@ -49,6 +49,7 @@ export default async function MatterDetailPage({
   const { id } = await params
   const user = await requireClientUser()
   const locale = await getServerAppLocale()
+  const timeZone = await resolveUserTimezone(user)
   const payload = await getPayloadClient()
   const clientProfileId = relationId(getClientProfileId(user as any))
 
@@ -189,7 +190,7 @@ export default async function MatterDetailPage({
                 <li className="relative" key={`${update.date}-${index}`}>
                   <span className="absolute -left-[1.6rem] top-1.5 h-2.5 w-2.5 rounded-full bg-primary" />
                   <p className="text-xs font-medium text-muted-foreground">
-                    {formatDateID(update.date, locale)}
+                    {formatDateID(update.date, locale, timeZone)}
                   </p>
                   <p className="mt-1 font-medium">{text(update.title)}</p>
                   {text(update.description) && (
@@ -216,7 +217,7 @@ export default async function MatterDetailPage({
                   <li className="py-3 first:pt-0 last:pb-0" key={docket.id}>
                     <p className="font-medium">{text(docket.title)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDateTimeID(docket.startDateTime, locale)} ·{' '}
+                      {formatDateTimeID(docket.startDateTime, locale, timeZone)} ·{' '}
                       {statusLabel(docket.eventType, locale)}
                     </p>
                     {text(docket.location) && (
@@ -294,7 +295,7 @@ export default async function MatterDetailPage({
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {translate(locale, 'portal.matter.invoices.dueLine', {
-                        date: formatDateID(invoice.dueDate, locale),
+                        date: formatDateID(invoice.dueDate, locale, timeZone),
                         status: statusLabel(invoice.status, locale),
                       })}
                     </p>

@@ -77,7 +77,14 @@ function branchManager(branch = 'branch-a') {
 }
 
 function context(branchID: string | null = null): DashboardTenantContext {
-  return { tenantID: TENANT, branchID, blocked: false, locale: 'id', req: {} }
+  return {
+    tenantID: TENANT,
+    branchID,
+    blocked: false,
+    locale: 'id',
+    req: {},
+    timeZone: 'Asia/Jakarta',
+  }
 }
 
 describe('unified dashboard hierarchy', () => {

@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 
 import { getMessages } from '@/i18n/messages'
+import { resolveTenantTimezone } from '@/lib/datetime'
 import { requireInternalUser } from '@/lib/legal/auth'
 import { fieldLabel, relationLabel } from '@/lib/legal/dashboard'
 import { formatDateID, formatIDR, statusLabel } from '@/lib/legal/formatters'
@@ -37,7 +38,12 @@ function badgeValue(name: string, value: unknown, locale: string | null | undefi
   return fieldLabel(text, locale)
 }
 
-function cellValue(column: ColumnMeta, doc: Record<string, any>, locale: string | null | undefined): string {
+function cellValue(
+  column: ColumnMeta,
+  doc: Record<string, any>,
+  locale: string | null | undefined,
+  timeZone: string,
+): string {
   const value = doc?.[column.name]
   const empty = getMessages(locale).common.empty
 
@@ -49,7 +55,7 @@ function cellValue(column: ColumnMeta, doc: Record<string, any>, locale: string 
     case 'money':
       return value === null || value === undefined ? empty : formatIDR(value, locale)
     case 'date':
-      return formatDateID(value, locale)
+      return formatDateID(value, locale, timeZone)
     case 'bool':
       return value ? getMessages(locale).common.yes : getMessages(locale).common.no
     default:
@@ -64,6 +70,7 @@ export default async function CollectionListPage({ params, searchParams }: Props
 
   const user = await requireInternalUser()
   const { payload, context, enabledModules, tenant } = await getUnifiedDashboardContext(user)
+  const timeZone = resolveTenantTimezone(tenant)
   if (!isSlugVisible(slug, enabledModules, user, context.tenantID, context.branchID)) notFound()
   const meta = getLocalizedCollectionMeta(slug, context.locale)
   const query = await searchParams
@@ -138,7 +145,7 @@ export default async function CollectionListPage({ params, searchParams }: Props
     const raw: Record<string, string> = {}
     for (const column of meta.columns) {
       const value = doc?.[column.name]
-      cells[column.name] = cellValue(column, doc, context.locale)
+      cells[column.name] = cellValue(column, doc, context.locale, timeZone)
       raw[column.name] = value === null || value === undefined ? '' : String(value)
     }
     if (columnTitle(meta.titleField, doc) && meta.titleField !== meta.columns[0]?.name) {

@@ -1,5 +1,6 @@
 import type { CollectionAfterChangeHook, CollectionBeforeChangeHook, CollectionSlug } from 'payload'
 
+import { zonedYear } from '@/lib/datetime'
 import { relationID } from '@/lib/platform/ids'
 
 import { withSequenceLock } from './numberSequence'
@@ -54,7 +55,7 @@ export const generateInvoiceNumber: CollectionBeforeChangeHook = async ({ data, 
     delete data.invoiceNumber
   }
   if (operation === 'create' && !data?.invoiceNumber) {
-    const year = new Date().getFullYear()
+    const year = zonedYear(new Date())
     data.invoiceNumber = await withSequenceLock(`invoice:${year}`, async () => {
       const { totalDocs } = await req.payload.count({
         collection: INVOICES_SLUG,

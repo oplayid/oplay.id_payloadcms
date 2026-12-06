@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { translate } from '@/i18n/messages'
 import { useAppLocale } from '@/i18n/useAppLocale'
+import { isDateTimeFieldName, toDateInput, toZonedDateTimeInput } from '@/lib/datetime'
 import { fieldLabel } from '@/lib/legal/dashboard'
 import { cn } from '@/lib/legal/utils'
 
@@ -232,6 +233,7 @@ function toInputValue(
   field: FormFieldView,
   source: Record<string, unknown>,
   locale: string,
+  timeZone?: string,
 ): any {
   const stored = nestedValue(source, field.name)
   const value = stored === undefined && field.defaultValue !== undefined ? field.defaultValue : stored
@@ -250,13 +252,9 @@ function toInputValue(
   }
   if (field.type === 'date') {
     if (!value) return ''
-    const date = new Date(String(value))
-    if (Number.isNaN(date.getTime())) return ''
-    if (String(field.name).toLowerCase().includes('datetime') || field.name === 'date') {
-      const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-      return local.toISOString().slice(0, 16)
-    }
-    return date.toISOString().slice(0, 10)
+    return isDateTimeFieldName(field.name)
+      ? toZonedDateTimeInput(String(value), timeZone)
+      : toDateInput(String(value), timeZone)
   }
   return value === null || value === undefined ? '' : value
 }
@@ -593,6 +591,7 @@ export function DocumentForm({
   saveAction,
   redirectHref,
   tenantAccessOptions,
+  timeZone,
 }: {
   fields: FormFieldView[]
   id: string | null
@@ -604,13 +603,14 @@ export function DocumentForm({
   saveAction: SaveDocumentAction
   redirectHref?: string
   tenantAccessOptions?: TenantAccessFieldOptions
+  timeZone?: string
 }) {
   const router = useRouter()
   const locale = useAppLocale()
   const { notify } = useToast()
   const [values, setValues] = useState<Record<string, any>>(() =>
     Object.fromEntries(
-      fields.map((field) => [field.name, toInputValue(field, initialValues, locale)]),
+      fields.map((field) => [field.name, toInputValue(field, initialValues, locale, timeZone)]),
     ),
   )
   const [saving, setSaving] = useState(false)
@@ -1065,7 +1065,7 @@ function FieldControl({
     field.type === 'number'
       ? 'number'
       : field.type === 'date'
-        ? String(field.name).toLowerCase().includes('datetime') || field.name === 'date'
+        ? isDateTimeFieldName(field.name)
           ? 'datetime-local'
           : 'date'
         : field.type === 'email'

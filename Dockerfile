@@ -6,8 +6,11 @@
 
 FROM node:22.23.4-alpine AS base
 ENV PNPM_VERSION=11.22.0
+# Zona waktu default container. Aplikasi tetap memakai zona tenant secara
+# eksplisit, ini hanya backstop untuk log/tanggal yang belum melewati helper.
+ENV TZ=Asia/Jakarta
 # Dibutuhkan oleh dependensi native di semua stage, termasuk runner standalone.
-RUN apk add --no-cache libc6-compat \
+RUN apk add --no-cache libc6-compat tzdata \
   && corepack enable \
   && corepack prepare pnpm@${PNPM_VERSION} --activate
 

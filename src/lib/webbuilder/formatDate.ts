@@ -4,6 +4,7 @@ import type { Locale } from './urls'
 export function formatLongDate(
   value: string | null | undefined,
   locale: Locale,
+  timezone?: string | null,
 ): string | null {
   if (!value) return null
   const date = new Date(value)
@@ -12,6 +13,7 @@ export function formatLongDate(
   return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'id-ID', {
     day: 'numeric',
     month: 'long',
+    timeZone: timezone || 'Asia/Jakarta',
     year: 'numeric',
   }).format(date)
 }

@@ -206,7 +206,7 @@ export async function quickUpdateAction(
     await payload.update({
       collection: slug,
       id,
-      data: { [field]: coerceFieldValue(descriptor, value) },
+      data: { [field]: coerceFieldValue(descriptor, value, field, context.timeZone) },
       depth: 0,
       locale: context.locale,
       overrideAccess: false,

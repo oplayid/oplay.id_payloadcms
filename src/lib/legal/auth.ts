@@ -8,8 +8,10 @@ import { getPayload } from 'payload'
 import { getClientProfileId } from '@/access/legal/roles'
 import type { AppLocale } from '@/i18n/locales'
 import { ADMIN_GATE_COOKIE, LOGIN_GATE_COOKIE } from '@/lib/authFlow'
+import { DEFAULT_APP_TIMEZONE, resolveTenantTimezone } from '@/lib/datetime'
 import { PORTAL_SESSION_COOKIE } from '@/lib/legal/portalAccessTokens'
 import { resolvePortalSessionUser } from '@/lib/legal/portalGrants'
+import { relationID } from '@/lib/platform/ids'
 
 /**
  * Bentuk minimal pengguna yang dipakai antarmuka. Kami sengaja tidak mengimpor
@@ -86,6 +88,35 @@ export async function requireWorkspaceUser(): Promise<SessionUser> {
     redirect('/portal')
   }
   return user
+}
+
+/**
+ * Zona waktu tenant anggota pengguna (fallback `Asia/Jakarta`). Dipakai portal
+ * klien yang tidak melewati dashboard context.
+ */
+export async function resolveUserTimezone(user: SessionUser): Promise<string> {
+  const entry = user.tenants?.[0] ?? user.tenantAccess?.[0]
+  const embedded = entry?.tenant
+  if (embedded && typeof embedded === 'object') {
+    return resolveTenantTimezone(embedded)
+  }
+
+  const tenantID = relationID(embedded)
+  if (!tenantID) return DEFAULT_APP_TIMEZONE
+
+  try {
+    const payload = await getPayloadClient()
+    const tenant = await payload.findByID({
+      collection: 'tenants',
+      id: tenantID,
+      depth: 0,
+      overrideAccess: false,
+      user,
+    })
+    return resolveTenantTimezone(tenant)
+  } catch {
+    return DEFAULT_APP_TIMEZONE
+  }
 }
 
 export async function getClientMatters(user: SessionUser, locale?: AppLocale) {
