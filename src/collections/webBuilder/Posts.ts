@@ -216,7 +216,6 @@ export const Posts: CollectionConfig = {
     {
       name: 'slug',
       type: 'text',
-      required: true,
       index: true,
       label: 'Slug Artikel',
       admin: {

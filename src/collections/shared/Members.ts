@@ -231,7 +231,6 @@ export const Members: CollectionConfig = {
             {
               name: 'slug',
               type: 'text',
-              required: true,
               index: true,
               label: 'Slug',
               admin: {

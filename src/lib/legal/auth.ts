@@ -9,6 +9,10 @@ import { getClientProfileId } from '@/access/legal/roles'
 import type { AppLocale } from '@/i18n/locales'
 import { ADMIN_GATE_COOKIE, LOGIN_GATE_COOKIE } from '@/lib/authFlow'
 import { DEFAULT_APP_TIMEZONE, resolveTenantTimezone } from '@/lib/datetime'
+import {
+  buildPayloadAuthHeaders,
+  PAYLOAD_TOKEN_COOKIE,
+} from '@/lib/legal/payloadAuthHeaders'
 import { PORTAL_SESSION_COOKIE } from '@/lib/legal/portalAccessTokens'
 import { resolvePortalSessionUser } from '@/lib/legal/portalGrants'
 import { relationID } from '@/lib/platform/ids'
@@ -51,12 +55,22 @@ export async function getPayloadClient(): Promise<any> {
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const payload = await getPayloadClient()
-  const { user } = await payload.auth({ headers: await headers() })
+  const cookieStore = await cookies()
+
+  // Cookie `payload-token` ditolak Payload saat request POST membawa Origin
+  // custom domain/subdomain tenant, karena allowlist CSRF-nya hanya berisi
+  // `serverURL` platform. Kirim token yang sama lewat Bearer agar server action
+  // di domain tenant tetap mengenali sesi.
+  const { user } = await payload.auth({
+    headers: buildPayloadAuthHeaders(
+      await headers(),
+      cookieStore.get(PAYLOAD_TOKEN_COOKIE)?.value,
+    ),
+  })
   if (user) return user as SessionUser
 
   // Klien tanpa akun platform memakai cookie sesi grant. Sesi ini tetap
   // divalidasi ke koleksi grant pada tiap request, termasuk status perkara.
-  const cookieStore = await cookies()
   const portalUser = await resolvePortalSessionUser(
     payload,
     cookieStore.get(PORTAL_SESSION_COOKIE)?.value,

@@ -1927,7 +1927,7 @@ export interface Member {
   /**
    * Dipakai pada URL /anggota/<slug>. Kosongkan untuk dibuat otomatis dari nama.
    */
-  slug: string;
+  slug?: string | null;
   cover?: (string | null) | Media;
   position?: string | null;
   /**
@@ -2051,7 +2051,7 @@ export interface Post {
   /**
    * Dipakai pada URL /artikel/<slug>. Kosongkan untuk dibuat otomatis dari judul.
    */
-  slug: string;
+  slug?: string | null;
   /**
    * Diisi otomatis saat artikel pertama kali dipublikasikan.
    */

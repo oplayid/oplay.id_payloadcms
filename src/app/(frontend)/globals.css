@@ -293,6 +293,39 @@ html.dark ::-webkit-scrollbar-thumb {
       transparent var(--brand-rule-size, 28%)
     );
   }
+
+  /* Scrollbar tipis untuk panel internal (mis. command palette) agar track/thumb
+     tidak memakai warna kanvas publik yang kontras dengan panel. */
+  .app-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #d4d4d8 transparent;
+  }
+
+  .app-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .app-scrollbar::-webkit-scrollbar-thumb {
+    background-color: #d4d4d8;
+    border-radius: 9999px;
+  }
+
+  html.dark .app-scrollbar {
+    scrollbar-color: #52525b transparent;
+  }
+
+  html.dark .app-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  html.dark .app-scrollbar::-webkit-scrollbar-thumb {
+    background-color: #52525b;
+  }
 }
 
 /* ------------------------------------------------------------------ */
